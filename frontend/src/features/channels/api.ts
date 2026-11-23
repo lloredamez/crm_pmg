@@ -90,6 +90,23 @@ export async function toggleChannelStatus(id: string): Promise<Channel> {
   return handleResponse<Channel>(res);
 }
 
+export async function toggleUnitChannelPause(
+  channelId: string,
+  unitId: string,
+  paused: boolean
+): Promise<Channel> {
+  const API_URL = getApiUrl();
+  const res = await fetch(`${API_URL}/api/v1/channels/${channelId}/units/${unitId}/pause`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify({ paused }),
+  });
+  return handleResponse<Channel>(res);
+}
+
 export async function deleteChannel(id: string): Promise<void> {
   const API_URL = getApiUrl();
   const res = await fetch(`${API_URL}/api/v1/channels/${id}`, {

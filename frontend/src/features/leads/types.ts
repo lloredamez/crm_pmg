@@ -138,12 +138,20 @@ export interface Unit {
   is_active?: boolean;
 }
 
+export interface UnitChannelStatus {
+  unit_id: string;
+  is_distribution_paused: boolean;
+  paused_at?: string | null;
+  paused_by_id?: string | null;
+}
+
 export interface Channel {
   id: string;
   name: string;
   code: string;
   is_active: boolean;
   units?: Unit[];
+  unit_channels?: UnitChannelStatus[];
   dispositions?: Disposition[];
   allowed_fields?: (string | any)[] | null;
   created_at: string;

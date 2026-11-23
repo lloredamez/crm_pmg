@@ -7,12 +7,13 @@ import {
   createChannel,
   updateChannel,
   toggleChannelStatus,
+  toggleUnitChannelPause,
   deleteChannel,
 } from '@/features/channels/api';
 import { fetchUnits } from '@/features/units/api';
 import { fetchDispositions } from '@/features/dispositions/api';
 import { ChannelFieldsEditorModal } from './channel-fields-editor-modal';
-import { Plus, Edit2, Trash2, Share2, Power, X, AlertCircle, Store, Check, Tag, Sliders } from 'lucide-react';
+import { Plus, Edit2, Trash2, Share2, Power, X, AlertCircle, Store, Check, Tag, Sliders, PauseCircle, PlayCircle } from 'lucide-react';
 
 export const ChannelManagement: React.FC = () => {
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -95,6 +96,15 @@ export const ChannelManagement: React.FC = () => {
       loadData();
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleToggleUnitPause = async (channelId: string, unitId: string, isCurrentlyPaused: boolean) => {
+    try {
+      await toggleUnitChannelPause(channelId, unitId, !isCurrentlyPaused);
+      loadData();
+    } catch (err: any) {
+      alert(err.message || 'Erro ao alterar pausa da loja no canal');
     }
   };
 
@@ -210,16 +220,39 @@ export const ChannelManagement: React.FC = () => {
 
                     <td className="py-3.5 px-4">
                       {channel.units && channel.units.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {channel.units.map((unit) => (
-                            <span
-                              key={unit.id}
-                              className="inline-flex items-center gap-1 bg-brand-50 text-brand-800 border border-brand-200/80 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                            >
-                              <Store className="w-3 h-3 text-brand-600" />
-                              {unit.name}
-                            </span>
-                          ))}
+                        <div className="flex flex-wrap gap-1.5">
+                          {channel.units.map((unit) => {
+                            const unitLink = channel.unit_channels?.find((uc) => uc.unit_id === unit.id);
+                            const isPaused = Boolean(unitLink?.is_distribution_paused);
+                            return (
+                              <button
+                                key={unit.id}
+                                type="button"
+                                onClick={() => handleToggleUnitPause(channel.id, unit.id, isPaused)}
+                                title={
+                                  isPaused
+                                    ? `Distribuição pausada para ${unit.name}. Clique para retomar.`
+                                    : `Distribuição ativa para ${unit.name}. Clique para pausar.`
+                                }
+                                className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-all cursor-pointer ${
+                                  isPaused
+                                    ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                                    : 'bg-brand-50 text-brand-800 border-brand-200/80 hover:bg-brand-100'
+                                }`}
+                              >
+                                <Store className={`w-3 h-3 ${isPaused ? 'text-amber-600' : 'text-brand-600'}`} />
+                                <span>{unit.name}</span>
+                                {isPaused ? (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700 ml-0.5">
+                                    <PlayCircle className="w-3 h-3" />
+                                    Pausada
+                                  </span>
+                                ) : (
+                                  <PauseCircle className="w-3 h-3 text-brand-600/70 ml-0.5" />
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                       ) : (
                         <span className="text-slate-400 italic text-[11px]">Nenhuma loja associada</span>
