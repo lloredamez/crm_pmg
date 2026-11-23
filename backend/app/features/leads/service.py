@@ -12,7 +12,8 @@ from app.models.lead_assignment import LeadAssignment
 from app.models.sla_breach import SlaBreach
 from app.models.lead_tabulation import LeadTabulation
 from app.models.lead_event import LeadEvent
-from app.models.channel import Channel
+from app.models.channel import Channel, UnitChannel
+from app.models.unit import Unit
 from app.models.disposition import Disposition
 from app.schemas.lead import LeadCreate, LeadUpdateStatus
 from app.features.leads.events import record_lead_event
@@ -27,22 +28,42 @@ class LeadService:
     async def create_and_assign_lead(self, lead_in: LeadCreate):
         assigned_user = None
         primary_unit_id: Optional[UUID] = None
+        bucket_reason = "Nenhum atendente online ou disponível no momento da entrada"
 
         if lead_in.channel_code and lead_in.channel_code.strip():
             code_clean = lead_in.channel_code.strip()
             chan_res = await self.db.execute(
                 select(Channel)
-                .options(selectinload(Channel.units))
+                .options(selectinload(Channel.unit_channels).selectinload(UnitChannel.unit))
                 .where(func.lower(Channel.code) == func.lower(code_clean))
             )
             chan = chan_res.scalar_one_or_none()
             if chan:
-                if chan.units:
-                    target_unit_ids = [u.id for u in chan.units]
-                    primary_unit_id = target_unit_ids[0]
-                    assigned_user = await self._find_eligible_attendant_for_units(target_unit_ids)
+                if chan.unit_channels:
+                    eligible_unit_ids = [
+                        uc.unit_id
+                        for uc in chan.unit_channels
+                        if not uc.is_distribution_paused and (uc.unit is None or uc.unit.is_active)
+                    ]
+                    lead_unit_id = getattr(lead_in, "unit_id", None)
+                    if lead_unit_id:
+                        if lead_unit_id in eligible_unit_ids:
+                            primary_unit_id = lead_unit_id
+                            assigned_user = await self._find_eligible_attendant_for_units([lead_unit_id])
+                        else:
+                            bucket_reason = "Loja de destino está pausada ou inativa neste canal"
+                    elif eligible_unit_ids:
+                        primary_unit_id = eligible_unit_ids[0]
+                        assigned_user = await self._find_eligible_attendant_for_units(eligible_unit_ids)
+                    else:
+                        bucket_reason = "Distribuição pausada para todas as lojas participantes deste canal"
                 else:
-                    assigned_user = await self._find_eligible_attendant_for_units(None)
+                    lead_unit_id = getattr(lead_in, "unit_id", None)
+                    if lead_unit_id:
+                        primary_unit_id = lead_unit_id
+                        assigned_user = await self._find_eligible_attendant_for_units([lead_unit_id])
+                    else:
+                        assigned_user = await self._find_eligible_attendant_for_units(None)
             else:
                 lead_unit_id = getattr(lead_in, "unit_id", None)
                 if lead_unit_id:
@@ -194,7 +215,7 @@ class LeadService:
                 lead_id=bucket_lead.id,
                 event_type="sent_to_bucket",
                 title="Direcionado ao Balde de Espera",
-                description="Nenhum atendente online ou disponível no momento da entrada",
+                description=bucket_reason,
                 created_at=bucket_lead.created_at
             )
 
@@ -240,7 +261,12 @@ class LeadService:
         if not night_shift:
             conditions.append(User.status == "online")
 
-        query = select(User).where(*conditions).order_by(User.created_at.asc(), User.id.asc())
+        query = (
+            select(User)
+            .outerjoin(Unit, User.unit_id == Unit.id)
+            .where(*conditions, or_(User.unit_id.is_(None), Unit.is_active.is_(True)))
+            .order_by(User.created_at.asc(), User.id.asc())
+        )
 
         if unit_ids:
             query = query.where(User.unit_id.in_(unit_ids))
@@ -300,14 +326,18 @@ class LeadService:
 
         chan_res = await self.db.execute(
             select(Channel)
-            .options(selectinload(Channel.units))
+            .options(selectinload(Channel.unit_channels).selectinload(UnitChannel.unit))
             .where(func.lower(Channel.code) == func.lower(channel_code.strip()))
         )
         chan = chan_res.scalar_one_or_none()
-        if not chan or not chan.units:
+        if not chan or not chan.unit_channels:
             return True
 
-        channel_unit_ids = {u.id for u in chan.units}
+        channel_unit_ids = {
+            uc.unit_id
+            for uc in chan.unit_channels
+            if not uc.is_distribution_paused and (uc.unit is None or uc.unit.is_active)
+        }
 
         if current_user.role == "manager":
             managed_ids = set(current_user.managed_unit_ids or [])
@@ -436,11 +466,18 @@ class LeadService:
                         user_unit_ids.add(current_user.unit_id)
 
                     all_chans_res = await self.db.execute(
-                        select(Channel).options(selectinload(Channel.units)).where(Channel.is_active.is_(True))
+                        select(Channel)
+                        .options(selectinload(Channel.unit_channels).selectinload(UnitChannel.unit))
+                        .where(Channel.is_active.is_(True))
                     )
                     accessible_codes = []
                     for ch in all_chans_res.scalars().all():
-                        if not ch.units or any(u.id in user_unit_ids for u in ch.units):
+                        if not ch.unit_channels or any(
+                            uc.unit_id in user_unit_ids
+                            and not uc.is_distribution_paused
+                            and (uc.unit is None or uc.unit.is_active)
+                            for uc in ch.unit_channels
+                        ):
                             accessible_codes.append(ch.code.lower())
 
                     if accessible_codes:
@@ -1009,7 +1046,7 @@ class LeadService:
             if not await self._validate_user_can_access_channel(current_user, bucket_lead.channel_code):
                 raise HTTPException(
                     status_code=403,
-                    detail="Sua unidade não tem permissão para pegar leads deste canal."
+                    detail="Sua unidade não tem permissão ou está com a distribuição pausada para pegar leads deste canal."
                 )
 
             if current_user.role == "attendant":

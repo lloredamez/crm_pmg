@@ -5,7 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
 from app.models.user import User
-from app.schemas.channel import ChannelCreate, ChannelUpdate, ChannelResponse
+from app.schemas.channel import (
+    ChannelCreate,
+    ChannelUpdate,
+    ChannelResponse,
+    UnitChannelPauseRequest,
+)
 from app.features.channels.service import ChannelService
 
 router = APIRouter(prefix="/channels", tags=["Channels"])
@@ -52,6 +57,26 @@ async def toggle_channel_active(
     if not channel:
         raise HTTPException(status_code=404, detail="Canal não encontrado")
     return channel
+
+@router.patch("/{channel_id}/units/{unit_id}/pause", response_model=ChannelResponse)
+async def toggle_unit_channel_pause(
+    channel_id: UUID,
+    unit_id: UUID,
+    pause_in: UnitChannelPauseRequest,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: AsyncSession = Depends(get_db)
+):
+    service = ChannelService(db)
+    channel = await service.set_unit_distribution_pause(
+        channel_id=channel_id,
+        unit_id=unit_id,
+        paused=pause_in.paused,
+        admin_user_id=current_user.id,
+    )
+    if not channel:
+        raise HTTPException(status_code=404, detail="Vínculo entre canal e loja não encontrado")
+    return channel
+
 
 @router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_channel(

@@ -5,12 +5,20 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
-unit_channels = Table(
-    "unit_channels",
-    Base.metadata,
-    Column("unit_id", UUID(as_uuid=True), ForeignKey("units.id", ondelete="CASCADE"), primary_key=True),
-    Column("channel_id", UUID(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True),
-)
+class UnitChannel(Base):
+    __tablename__ = "unit_channels"
+
+    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="CASCADE"), primary_key=True)
+    channel_id = Column(UUID(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True)
+    is_distribution_paused = Column(Boolean, default=False, server_default="false", nullable=False)
+    paused_at = Column(DateTime(timezone=True), nullable=True)
+    paused_by_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    unit = relationship("Unit", back_populates="unit_channels")
+    channel = relationship("Channel", back_populates="unit_channels")
+
+
+unit_channels = UnitChannel.__table__
 
 channel_dispositions = Table(
     "channel_dispositions",
@@ -29,7 +37,8 @@ class Channel(Base):
     allowed_fields = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
-    units = relationship("Unit", secondary=unit_channels, back_populates="channels")
+    unit_channels = relationship("UnitChannel", back_populates="channel", cascade="all, delete-orphan")
+    units = relationship("Unit", secondary="unit_channels", back_populates="channels", viewonly=True)
     dispositions = relationship("Disposition", secondary=channel_dispositions, back_populates="channels")
     disposition_slas = relationship("ChannelDispositionSla", back_populates="channel", cascade="all, delete-orphan")
 

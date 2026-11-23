@@ -18,6 +18,7 @@ class Unit(Base):
     users = relationship("User", back_populates="unit")
     managers = relationship("User", secondary="user_units", back_populates="managed_units")
     leads = relationship("Lead", back_populates="unit")
-    channels = relationship("Channel", secondary="unit_channels", back_populates="units")
+    unit_channels = relationship("UnitChannel", back_populates="unit", cascade="all, delete-orphan")
+    channels = relationship("Channel", secondary="unit_channels", back_populates="units", viewonly=True)
     sla_breaches = relationship("SlaBreach", back_populates="unit")
 

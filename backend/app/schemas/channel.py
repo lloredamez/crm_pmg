@@ -26,9 +26,24 @@ class ChannelUpdate(BaseModel):
     disposition_ids: Optional[List[UUID]] = None
     allowed_fields: Optional[List[Any]] = None
 
+class UnitChannelStatusResponse(BaseModel):
+    unit_id: UUID
+    is_distribution_paused: bool = False
+    paused_at: Optional[datetime] = None
+    paused_by_id: Optional[UUID] = None
+
+    class Config:
+        from_attributes = True
+
+
+class UnitChannelPauseRequest(BaseModel):
+    paused: bool
+
+
 class ChannelResponse(ChannelBase):
     id: UUID
     units: List[UnitResponse] = []
+    unit_channels: List[UnitChannelStatusResponse] = []
     dispositions: List[DispositionResponse] = []
     allowed_fields: Optional[List[Any]] = None
     created_at: datetime

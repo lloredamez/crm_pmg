@@ -92,6 +92,9 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("DROP TABLE IF EXISTS user_action_logs;"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS can_access_simulations BOOLEAN DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE unit_channels ADD COLUMN IF NOT EXISTS is_distribution_paused BOOLEAN NOT NULL DEFAULT FALSE;"))
+        await conn.execute(text("ALTER TABLE unit_channels ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;"))
+        await conn.execute(text("ALTER TABLE unit_channels ADD COLUMN IF NOT EXISTS paused_by_id UUID REFERENCES users(id) ON DELETE SET NULL;"))
         
         await conn.execute(text("ALTER TABLE leads ADD COLUMN IF NOT EXISTS cpf VARCHAR(14);"))
         await conn.execute(text("ALTER TABLE leads ADD COLUMN IF NOT EXISTS verified_cpf VARCHAR(14);"))
