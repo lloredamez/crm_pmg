@@ -57,6 +57,7 @@ class SimulationLeadDataResponse(BaseModel):
     estado_civil: Optional[str] = None
     nome_mae: Optional[str] = None
     numero_referencial_ipc: Optional[int] = None
+    numero_beneficio: Optional[str] = None
     valor_renda: Optional[float] = None
     cep: Optional[str] = None
     tipo_logradouro: Optional[str] = None
@@ -91,6 +92,7 @@ class SimulationLeadDataUpdate(BaseModel):
     estado_civil: Optional[str] = None
     nome_mae: Optional[str] = None
     numero_referencial_ipc: Optional[int] = None
+    numero_beneficio: Optional[str] = None
     valor_renda: Optional[float] = None
     cep: Optional[str] = None
     tipo_logradouro: Optional[str] = None
@@ -161,6 +163,8 @@ class SimulationUpdate(BaseModel):
     nome_mae: Optional[str] = None
     numeroReferencialIpc: Optional[int] = None
     numero_referencial_ipc: Optional[int] = None
+    numeroBeneficio: Optional[str] = None
+    numero_beneficio: Optional[str] = None
     valorRenda: Optional[float] = None
     valor_renda: Optional[float] = None
     cep: Optional[str] = None

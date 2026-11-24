@@ -135,6 +135,7 @@ class SimulationService:
                 estado_civil=c.estado_civil,
                 nome_mae=c.nome_mae,
                 numero_referencial_ipc=c.numero_referencial_ipc,
+                numero_beneficio=c.numero_beneficio,
                 valor_renda=c.valor_renda,
                 cep=c.cep,
                 tipo_logradouro=c.tipo_logradouro,
@@ -908,6 +909,7 @@ class SimulationService:
             "estado_civil": cad.estado_civil if cad else None,
             "nome_mae": cad.nome_mae if cad else None,
             "numero_referencial_ipc": cad.numero_referencial_ipc if cad else None,
+            "numero_beneficio": cad.numero_beneficio if cad else None,
             "valor_renda": cad.valor_renda if cad else None,
 
             # Endereço
@@ -965,6 +967,7 @@ class SimulationService:
                     "estado_civil": cad.estado_civil if cad else None,
                     "nome_mae": cad.nome_mae if cad else None,
                     "numero_referencial_ipc": cad.numero_referencial_ipc if cad else None,
+                    "numero_beneficio": cad.numero_beneficio if cad else None,
                     "valor_renda": cad.valor_renda if cad else None,
                     "cep": cad.cep if cad else None,
                     "tipo_logradouro": cad.tipo_logradouro if cad else None,
@@ -1311,6 +1314,7 @@ class SimulationService:
         est_civil = _get_cad("estadoCivil", "estado_civil")
         mae_val = _get_cad("nomeMae", "nome_mae")
         ipc_val = _get_cad("numeroReferencialIpc", "numero_referencial_ipc")
+        beneficio_val = _get_cad("numeroBeneficio", "numero_beneficio")
         renda_val = _get_cad("valorRenda", "valor_renda")
         cep_val = _get_cad("cep")
         tipo_logr = _get_cad("tipoLogradouro", "tipo_logradouro")
@@ -1341,7 +1345,7 @@ class SimulationService:
         conta_dig = _get_cad("contaDigito", "conta_digito")
 
         has_cadastral = any(v is not None for v in [
-            dt_nasc, sexo_val, est_civil, mae_val, ipc_val, renda_val,
+            dt_nasc, sexo_val, est_civil, mae_val, ipc_val, beneficio_val, renda_val,
             cep_val, tipo_logr, logr_val, num_end, bairro_val, cidade_val, uf_val,
             ddd_cel, num_cel, email_val, tipo_doc, num_doc, org_emiss, uf_emiss, dt_emiss,
             banco_num, banco_nm, agencia_val, conta_val, conta_dig
@@ -1370,6 +1374,8 @@ class SimulationService:
                     cad_record.numero_referencial_ipc = int(ipc_val)
                 except (ValueError, TypeError):
                     pass
+            if beneficio_val is not None:
+                cad_record.numero_beneficio = str(beneficio_val).strip()
             if renda_val is not None:
                 try:
                     cad_record.valor_renda = float(renda_val)

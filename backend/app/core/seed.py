@@ -334,6 +334,7 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta VARCHAR(30);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta_digito VARCHAR(10);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS agencia_mercantil VARCHAR(100);"))
+        await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS numero_beneficio VARCHAR(50);"))
 
         # Tabela e índices para agências do Banco Mercantil
         await conn.execute(text("""

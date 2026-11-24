@@ -25,6 +25,7 @@ export interface SimulationLeadData {
   estado_civil?: string | null;
   nome_mae?: string | null;
   numero_referencial_ipc?: number | null;
+  numero_beneficio?: string | null;
   valor_renda?: number | null;
   cep?: string | null;
   tipo_logradouro?: string | null;

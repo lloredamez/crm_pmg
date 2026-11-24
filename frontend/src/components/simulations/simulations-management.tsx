@@ -377,6 +377,7 @@ export const SimulationsManagement: React.FC = () => {
     nome_mae: '',
     valor_renda: '',
     numero_referencial_ipc: '',
+    numero_beneficio: '',
     tipo_documento: '',
     numero_documento: '',
     orgao_emissor: '',
@@ -421,6 +422,7 @@ export const SimulationsManagement: React.FC = () => {
       nome_mae: c?.nome_mae || '',
       valor_renda: c?.valor_renda !== undefined && c?.valor_renda !== null ? String(c.valor_renda) : '',
       numero_referencial_ipc: c?.numero_referencial_ipc !== undefined && c?.numero_referencial_ipc !== null ? String(c.numero_referencial_ipc) : '',
+      numero_beneficio: c?.numero_beneficio || '',
       tipo_documento: c?.tipo_documento || '',
       numero_documento: c?.numero_documento || '',
       orgao_emissor: c?.orgao_emissor || '',
@@ -661,6 +663,7 @@ export const SimulationsManagement: React.FC = () => {
         nome_mae: cadForm.nome_mae.trim() || null,
         valor_renda: cadForm.valor_renda ? parseFloat(cadForm.valor_renda) : null,
         numero_referencial_ipc: cadForm.numero_referencial_ipc ? parseInt(cadForm.numero_referencial_ipc, 10) : null,
+        numero_beneficio: cadForm.numero_beneficio.trim() || null,
         tipo_documento: cadForm.tipo_documento.trim() || null,
         numero_documento: cadForm.numero_documento.trim() || null,
         orgao_emissor: cadForm.orgao_emissor.trim() || null,
@@ -1147,6 +1150,12 @@ export const SimulationsManagement: React.FC = () => {
                                         <div className="text-[11px] text-slate-600">
                                           <span className="text-slate-400">Nº Ref. IPC:</span>{' '}
                                           <span className="font-mono">{sim.cadastral_data.numero_referencial_ipc}</span>
+                                        </div>
+                                      )}
+                                      {sim.cadastral_data.numero_beneficio && (
+                                        <div className="text-[11px] text-slate-600">
+                                          <span className="text-slate-400">Nº Benefício:</span>{' '}
+                                          <span className="font-mono">{sim.cadastral_data.numero_beneficio}</span>
                                         </div>
                                       )}
                                     </div>
@@ -2011,17 +2020,31 @@ export const SimulationsManagement: React.FC = () => {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Número Referencial IPC
-                    </label>
-                    <input
-                      type="number"
-                      placeholder="Ex: 17195116"
-                      value={cadForm.numero_referencial_ipc}
-                      onChange={(e) => setCadForm({ ...cadForm, numero_referencial_ipc: e.target.value })}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Número Referencial IPC
+                      </label>
+                      <input
+                        type="number"
+                        placeholder="Ex: 17195116"
+                        value={cadForm.numero_referencial_ipc}
+                        onChange={(e) => setCadForm({ ...cadForm, numero_referencial_ipc: e.target.value })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Número Benefício
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ex: 1234567890"
+                        value={cadForm.numero_beneficio}
+                        onChange={(e) => setCadForm({ ...cadForm, numero_beneficio: e.target.value })}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
