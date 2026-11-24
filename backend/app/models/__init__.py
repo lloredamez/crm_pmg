@@ -14,13 +14,14 @@ from app.models.simulation_offer import SimulationOffer
 from app.models.simulation_offer_history import SimulationOfferHistory
 from app.models.simulation_lead_data import SimulationLeadData
 from app.models.bank import Bank
+from app.models.mercantil_agency import MercantilAgency
 
 from app.models.category import Category
 from app.models.calendar import CalendarConfig, Holiday
 from app.models.lead_event import LeadEvent
 from app.models.user_status_log import UserStatusLog
 
-__all__ = ["Unit", "User", "Lead", "BucketLead", "SimulationLead", "SimulationOffer", "SimulationOfferHistory", "SimulationLeadData", "Bank", "LeadAssignment", "Message", "Channel", "UnitChannel", "unit_channels", "Disposition", "SlaBreach", "ChannelDispositionSla", "LeadTabulation", "Category", "CalendarConfig", "Holiday", "LeadEvent", "UserStatusLog"]
+__all__ = ["Unit", "User", "Lead", "BucketLead", "SimulationLead", "SimulationOffer", "SimulationOfferHistory", "SimulationLeadData", "Bank", "MercantilAgency", "LeadAssignment", "Message", "Channel", "UnitChannel", "unit_channels", "Disposition", "SlaBreach", "ChannelDispositionSla", "LeadTabulation", "Category", "CalendarConfig", "Holiday", "LeadEvent", "UserStatusLog"]
 
 
 

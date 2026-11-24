@@ -156,6 +156,7 @@ class SimulationService:
                 agencia=c.agencia,
                 conta=c.conta,
                 conta_digito=c.conta_digito,
+                agencia_mercantil=c.agencia_mercantil,
                 created_at=c.created_at,
                 updated_at=c.updated_at,
             )
@@ -936,6 +937,7 @@ class SimulationService:
             "agencia": cad.agencia if cad else None,
             "conta": cad.conta if cad else None,
             "conta_digito": cad.conta_digito if cad else None,
+            "agencia_mercantil": cad.agencia_mercantil if cad else None,
 
             # Atendente responsável pela digitação
             "attendant_id": str(current_user.id),
@@ -984,6 +986,7 @@ class SimulationService:
                     "agencia": cad.agencia if cad else None,
                     "conta": cad.conta if cad else None,
                     "conta_digito": cad.conta_digito if cad else None,
+                    "agencia_mercantil": cad.agencia_mercantil if cad else None,
                     "raw_data": cad.raw_data if cad else {}
                 } if cad else None
             },

@@ -57,6 +57,7 @@ class SimulationLeadData(Base):
     agencia = Column(String(20), nullable=True)
     conta = Column(String(30), nullable=True)
     conta_digito = Column(String(10), nullable=True)
+    agencia_mercantil = Column(String(100), nullable=True)
 
     # Dados brutos para contingência
     raw_data = Column(JSON, nullable=True, default=dict)

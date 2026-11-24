@@ -78,6 +78,7 @@ class SimulationLeadDataResponse(BaseModel):
     agencia: Optional[str] = None
     conta: Optional[str] = None
     conta_digito: Optional[str] = None
+    agencia_mercantil: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -111,6 +112,7 @@ class SimulationLeadDataUpdate(BaseModel):
     agencia: Optional[str] = None
     conta: Optional[str] = None
     conta_digito: Optional[str] = None
+    agencia_mercantil: Optional[str] = None
 
 class SimulationUpdate(BaseModel):
     lead_id: Optional[UUID] = Field(None, description="ID do lead de simulação")

@@ -1,4 +1,6 @@
+import json
 import logging
+from pathlib import Path
 from sqlalchemy import select, text, or_
 from sqlalchemy.orm import selectinload
 
@@ -11,6 +13,7 @@ from app.models.channel import Channel
 from app.models.category import Category
 from app.models.calendar import CalendarConfig, Holiday
 from app.models.bank import Bank
+from app.models.mercantil_agency import MercantilAgency
 
 logger = logging.getLogger(__name__)
 
@@ -330,6 +333,24 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS agencia VARCHAR(20);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta VARCHAR(30);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta_digito VARCHAR(10);"))
+        await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS agencia_mercantil VARCHAR(100);"))
+
+        # Tabela e índices para agências do Banco Mercantil
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS mercantil_agencies (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                numero_agencia VARCHAR(20) NOT NULL UNIQUE,
+                nome_agencia VARCHAR(255) NOT NULL,
+                endereco VARCHAR(255),
+                bairro VARCHAR(120),
+                cidade VARCHAR(120),
+                uf VARCHAR(10),
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mercantil_agencies_numero ON mercantil_agencies (numero_agencia);"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mercantil_agencies_nome ON mercantil_agencies (nome_agencia);"))
 
         # Migrar dados legados de simulações existentes em simulation_leads para simulation_offers
         await conn.execute(text("""
@@ -751,3 +772,29 @@ async def seed_initial_data():
                 ))
             await session.commit()
             logger.info(f"{len(INITIAL_BANKS)} bancos cadastrados com sucesso!")
+
+        # Seed da Tabela de Agências Mercantil
+        agency_count_res = await session.execute(select(MercantilAgency))
+        if not agency_count_res.scalars().first():
+            agencies_file = Path(__file__).resolve().parent / "agencias_mercantil.json"
+            if agencies_file.exists():
+                with open(agencies_file, "r", encoding="utf-8") as f:
+                    agencies_data = json.load(f)
+                logger.info("Cadastrando agências do Banco Mercantil...")
+                seen_nums = set()
+                for ag in agencies_data:
+                    num = str(ag.get("numeroAgencia", "")).strip()
+                    if not num or num in seen_nums:
+                        continue
+                    seen_nums.add(num)
+                    session.add(MercantilAgency(
+                        numero_agencia=num,
+                        nome_agencia=str(ag.get("nomeAgencia", "")).strip(),
+                        endereco=str(ag.get("endereco", "")).strip() or None,
+                        bairro=str(ag.get("bairro", "")).strip() or None,
+                        cidade=str(ag.get("cidade", "")).strip() or None,
+                        uf=str(ag.get("uf", "")).strip().upper() or None,
+                        is_active=True
+                    ))
+                await session.commit()
+                logger.info(f"{len(seen_nums)} agências Mercantil cadastradas com sucesso!")
