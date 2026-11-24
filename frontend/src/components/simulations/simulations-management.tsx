@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calculator,
@@ -28,6 +28,7 @@ import {
   Pencil,
   Landmark,
   Send,
+  Loader2,
 } from 'lucide-react';
 import {
   fetchSimulations,
@@ -51,6 +52,13 @@ const formatCpf = (val?: string | null): string => {
   if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
   if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+};
+
+// Utilitário para formatar CEP enquanto digita (00000-000)
+const formatCepInput = (val: string): string => {
+  const digits = val.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`;
 };
 
 // Utilitário para formatar Celular enquanto digita
@@ -370,11 +378,17 @@ export const SimulationsManagement: React.FC = () => {
     conta_digito: '',
   });
 
+  const [isFetchingCep, setIsFetchingCep] = useState(false);
+  const [cepLookupError, setCepLookupError] = useState<string | null>(null);
+  const cepAbortControllerRef = useRef<AbortController | null>(null);
+
   const handleOpenEditCadastral = (sim: Simulation, tab: 'pessoal' | 'documento' | 'endereco' | 'bancario' = 'pessoal') => {
     setSelectedLeadForCadastral(sim);
     setActiveCadastralTab(tab);
     setCadastralFormError(null);
     setCadastralFormSuccess(null);
+    setCepLookupError(null);
+    setIsFetchingCep(false);
 
     const c = sim.cadastral_data;
     setCadForm({
@@ -392,7 +406,7 @@ export const SimulationsManagement: React.FC = () => {
       ddd_celular: c?.ddd_celular || '',
       numero_celular: c?.numero_celular || '',
       email: c?.email || '',
-      cep: c?.cep || '',
+      cep: c?.cep ? formatCepInput(c.cep) : '',
       tipo_logradouro: c?.tipo_logradouro || '',
       logradouro: c?.logradouro || '',
       numero: c?.numero || '',
@@ -540,6 +554,70 @@ export const SimulationsManagement: React.FC = () => {
       setQuoteFormError(err.message || 'Falha ao solicitar cotação.');
     } finally {
       setIsSubmittingQuote(false);
+    }
+  };
+
+  const handleCepChange = async (rawValue: string) => {
+    const formatted = formatCepInput(rawValue);
+    const cleanCep = formatted.replace(/\D/g, '');
+
+    setCadForm((prev) => ({ ...prev, cep: formatted }));
+    setCepLookupError(null);
+
+    if (cepAbortControllerRef.current) {
+      cepAbortControllerRef.current.abort();
+      cepAbortControllerRef.current = null;
+    }
+
+    if (cleanCep.length !== 8) {
+      setIsFetchingCep(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    cepAbortControllerRef.current = controller;
+    setIsFetchingCep(true);
+
+    try {
+      const response = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error('Falha ao consultar CEP.');
+      }
+      const result = await response.json();
+      if (result.erro) {
+        setCepLookupError('CEP não encontrado.');
+        return;
+      }
+
+      const fullLogradouro = typeof result.logradouro === 'string' ? result.logradouro.trim() : '';
+      let tipoLogradouro = '';
+      let logradouroNome = fullLogradouro;
+      if (fullLogradouro) {
+        const spaceIdx = fullLogradouro.indexOf(' ');
+        if (spaceIdx > 0) {
+          tipoLogradouro = fullLogradouro.slice(0, spaceIdx);
+          logradouroNome = fullLogradouro.slice(spaceIdx + 1).trim();
+        }
+      }
+
+      setCadForm((prev) => ({
+        ...prev,
+        tipo_logradouro: tipoLogradouro || prev.tipo_logradouro,
+        logradouro: logradouroNome || prev.logradouro,
+        bairro: (typeof result.bairro === 'string' && result.bairro.trim()) || prev.bairro,
+        cidade: (typeof result.localidade === 'string' && result.localidade.trim()) || prev.cidade,
+        uf: (typeof result.uf === 'string' && result.uf.trim().toUpperCase()) || prev.uf,
+      }));
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      setCepLookupError('Não foi possível consultar o CEP.');
+    } finally {
+      if (cepAbortControllerRef.current === controller) {
+        cepAbortControllerRef.current = null;
+        setIsFetchingCep(false);
+      }
     }
   };
 
@@ -2040,14 +2118,22 @@ export const SimulationsManagement: React.FC = () => {
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         CEP
                       </label>
-                      <input
-                        type="text"
-                        maxLength={9}
-                        placeholder="00000-000"
-                        value={cadForm.cep}
-                        onChange={(e) => setCadForm({ ...cadForm, cep: e.target.value })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                      />
+                      <div className="relative">
+                        <input
+                          type="text"
+                          maxLength={9}
+                          placeholder="00000-000"
+                          value={cadForm.cep}
+                          onChange={(e) => handleCepChange(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 pr-8 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        />
+                        {isFetchingCep && (
+                          <Loader2 className="w-3.5 h-3.5 text-indigo-500 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        )}
+                      </div>
+                      {cepLookupError && (
+                        <p className="mt-1 text-[10px] font-medium text-rose-600">{cepLookupError}</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
