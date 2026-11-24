@@ -350,7 +350,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
-                selectinload(SimulationLead.offers)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
         )
