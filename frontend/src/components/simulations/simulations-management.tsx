@@ -227,7 +227,7 @@ export const SimulationsManagement: React.FC = () => {
       await reprocessSimulationQuote(leadId, offerId);
       setActionFeedback({
         type: 'success',
-        message: 'Cotação enviada para reprocessamento no webhook com sucesso!',
+        message: 'Cotação enviada para reprocessamento com sucesso!',
       });
       queryClient.invalidateQueries({ queryKey: ['simulations'] });
     } catch (err: any) {
@@ -252,6 +252,11 @@ export const SimulationsManagement: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
+  const isOfferErrorStatus = (status?: string | null): boolean => {
+    const st = (status || '').toLowerCase();
+    return st === 'failed' || st === 'error' || st === 'reprovado' || st === 'rejeitado' || st === 'rejected';
+  };
+
   const isOfferExpiredForTyping = (offer: SimulationOffer, currentNow: number): boolean => {
     const dateStr = offer.updated_at || offer.created_at;
     if (!dateStr) return true;
@@ -262,6 +267,14 @@ export const SimulationsManagement: React.FC = () => {
   };
 
   const handleTypeOffer = async (leadId: string, offer: SimulationOffer) => {
+    if (isOfferErrorStatus(offer.status)) {
+      setActionFeedback({
+        type: 'error',
+        message: 'A digitação está desabilitada: esta cotação está com status de erro/recusado.',
+      });
+      return;
+    }
+
     if (isOfferExpiredForTyping(offer, Date.now())) {
       setActionFeedback({
         type: 'error',
@@ -276,7 +289,7 @@ export const SimulationsManagement: React.FC = () => {
       await typeSimulationOffer(leadId, offer.id);
       setActionFeedback({
         type: 'success',
-        message: 'Todos os dados do cliente e da proposta foram enviados ao webhook para digitação com sucesso!',
+        message: 'Todos os dados do cliente e da proposta foram enviados para digitação com sucesso!',
       });
       queryClient.invalidateQueries({ queryKey: ['simulations'] });
     } catch (err: any) {
@@ -513,7 +526,7 @@ export const SimulationsManagement: React.FC = () => {
         notes: quoteNotesInput.trim() || undefined,
       });
 
-      setQuoteFormSuccess('Cotação solicitada e enviada com sucesso ao webhook!');
+      setQuoteFormSuccess('Cotação solicitada e enviada com sucesso!');
       queryClient.invalidateQueries({ queryKey: ['simulations'] });
 
       setTimeout(() => {
@@ -598,7 +611,7 @@ export const SimulationsManagement: React.FC = () => {
         </span>
       );
     }
-    if (st === 'failed' || st === 'error' || st === 'reprovado' || st === 'rejeitado') {
+    if (isOfferErrorStatus(st)) {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
           <AlertCircle className="w-3 h-3 text-rose-500" />
@@ -624,7 +637,7 @@ export const SimulationsManagement: React.FC = () => {
         </span>
       );
     }
-    if (st === 'failed' || st === 'error' || st === 'reprovado' || st === 'rejeitado') {
+    if (isOfferErrorStatus(st)) {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/60 shadow-sm">
           <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
@@ -924,43 +937,43 @@ export const SimulationsManagement: React.FC = () => {
                                 sim.prazo_maximo !== undefined && sim.prazo_maximo !== null ||
                                 sim.prazo !== undefined && sim.prazo !== null ||
                                 sim.nome_produto || sim.NomeProduto) && (
-                                <div className={`grid grid-cols-2 ${(sim.nome_produto || sim.NomeProduto) ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs`}>
-                                  {(sim.nome_produto || sim.NomeProduto) && (
+                                  <div className={`grid grid-cols-2 ${(sim.nome_produto || sim.NomeProduto) ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs`}>
+                                    {(sim.nome_produto || sim.NomeProduto) && (
+                                      <div>
+                                        <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Produto</span>
+                                        <span className="font-bold text-brand-700 truncate block" title={sim.nome_produto || sim.NomeProduto || undefined}>
+                                          {sim.nome_produto || sim.NomeProduto}
+                                        </span>
+                                      </div>
+                                    )}
                                     <div>
-                                      <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Produto</span>
-                                      <span className="font-bold text-brand-700 truncate block" title={sim.nome_produto || sim.NomeProduto || undefined}>
-                                        {sim.nome_produto || sim.NomeProduto}
+                                      <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Bruto Máx.</span>
+                                      <span className="font-bold text-slate-900">
+                                        {(sim.valor_bruto_maximo ?? sim.margem) !== undefined && (sim.valor_bruto_maximo ?? sim.margem) !== null
+                                          ? formatCurrency(sim.valor_bruto_maximo ?? sim.margem)
+                                          : '-'}
                                       </span>
                                     </div>
-                                  )}
-                                  <div>
-                                    <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Bruto Máx.</span>
-                                    <span className="font-bold text-slate-900">
-                                      {(sim.valor_bruto_maximo ?? sim.margem) !== undefined && (sim.valor_bruto_maximo ?? sim.margem) !== null
-                                        ? formatCurrency(sim.valor_bruto_maximo ?? sim.margem)
-                                        : '-'}
-                                    </span>
+                                    <div>
+                                      <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Máx. Liberado</span>
+                                      <span className="font-bold text-emerald-600">
+                                        {formatCurrency(sim.valor_liberado_maximo ?? sim.valor_liberado)}
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Prazo Máximo</span>
+                                      <span className="font-bold text-slate-800">
+                                        {(sim.prazo_maximo || sim.prazo) ? `${sim.prazo_maximo || sim.prazo}x` : '-'}
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Parcela Máxima</span>
+                                      <span className="font-bold text-slate-900">
+                                        {formatCurrency(sim.valor_parcela_maximo ?? sim.valor_parcela)}
+                                      </span>
+                                    </div>
                                   </div>
-                                  <div>
-                                    <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Máx. Liberado</span>
-                                    <span className="font-bold text-emerald-600">
-                                      {formatCurrency(sim.valor_liberado_maximo ?? sim.valor_liberado)}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Prazo Máximo</span>
-                                    <span className="font-bold text-slate-800">
-                                      {(sim.prazo_maximo || sim.prazo) ? `${sim.prazo_maximo || sim.prazo}x` : '-'}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Parcela Máxima</span>
-                                    <span className="font-bold text-slate-900">
-                                      {formatCurrency(sim.valor_parcela_maximo ?? sim.valor_parcela)}
-                                    </span>
-                                  </div>
-                                </div>
-                              )}
+                                )}
 
                               {/* Dados Cadastrais do Cliente */}
                               {sim.cadastral_data ? (
@@ -1279,35 +1292,37 @@ export const SimulationsManagement: React.FC = () => {
                                               {/* Digitar Proposta no Webhook */}
                                               {(() => {
                                                 const isExpired = isOfferExpiredForTyping(offer, nowTime);
+                                                const isErrorStatus = isOfferErrorStatus(offer.status);
+                                                const isTypingDisabled = isExpired || isErrorStatus;
                                                 return (
                                                   <button
                                                     type="button"
                                                     onClick={(e) => {
                                                       e.stopPropagation();
-                                                      if (!isExpired) {
+                                                      if (!isTypingDisabled) {
                                                         handleTypeOffer(sim.id, offer);
                                                       }
                                                     }}
-                                                    disabled={isExpired || typingOfferId === offer.id}
-                                                    className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-all ${
-                                                      isExpired
-                                                        ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed opacity-40'
-                                                        : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border-slate-200/80 hover:border-emerald-300 cursor-pointer group/type shadow-xs'
-                                                    }`}
+                                                    disabled={isTypingDisabled || typingOfferId === offer.id}
+                                                    className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-all ${isTypingDisabled
+                                                      ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed opacity-40'
+                                                      : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border-slate-200/80 hover:border-emerald-300 cursor-pointer group/type shadow-xs'
+                                                      }`}
                                                     title={
-                                                      isExpired
-                                                        ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
-                                                        : 'Digitar proposta: envia todos os dados do cliente para o webhook'
+                                                      isErrorStatus
+                                                        ? 'Digitação desabilitada: esta cotação está com status de erro/recusado'
+                                                        : isExpired
+                                                          ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
+                                                          : 'Digitar proposta: envia todos os dados do cliente'
                                                     }
                                                   >
                                                     <Send
-                                                      className={`w-3.5 h-3.5 ${
-                                                        typingOfferId === offer.id
-                                                          ? 'animate-pulse text-emerald-600'
-                                                          : !isExpired
+                                                      className={`w-3.5 h-3.5 ${typingOfferId === offer.id
+                                                        ? 'animate-pulse text-emerald-600'
+                                                        : !isTypingDisabled
                                                           ? 'group-hover/type:translate-x-0.5 group-hover/type:-translate-y-0.5 transition-transform'
                                                           : ''
-                                                      }`}
+                                                        }`}
                                                     />
                                                   </button>
                                                 );
@@ -1321,14 +1336,13 @@ export const SimulationsManagement: React.FC = () => {
                                                 }}
                                                 disabled={reprocessingOfferId === offer.id}
                                                 className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group/btn"
-                                                title="Reprocessar cotação no webhook"
+                                                title="Reprocessar cotação"
                                               >
                                                 <RotateCcw
-                                                  className={`w-3.5 h-3.5 ${
-                                                    reprocessingOfferId === offer.id
-                                                      ? 'animate-spin text-indigo-600'
-                                                      : 'group-hover/btn:-rotate-180 transition-transform duration-300'
-                                                  }`}
+                                                  className={`w-3.5 h-3.5 ${reprocessingOfferId === offer.id
+                                                    ? 'animate-spin text-indigo-600'
+                                                    : 'group-hover/btn:-rotate-180 transition-transform duration-300'
+                                                    }`}
                                                 />
                                               </button>
 
@@ -1339,7 +1353,7 @@ export const SimulationsManagement: React.FC = () => {
                                                   handleOpenOfferHistory(sim, offer);
                                                 }}
                                                 className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 border border-slate-200/80 transition-all cursor-pointer group/hist"
-                                                title="Ver histórico de quem criou e quem reprocessou"
+                                                title="Ver histórico"
                                               >
                                                 <History className="w-3.5 h-3.5 transition-transform group-hover/hist:rotate-[-20deg]" />
                                               </button>
@@ -1611,11 +1625,10 @@ export const SimulationsManagement: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setQuoteType('valor_emprestimo')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      quoteType === 'valor_emprestimo'
-                        ? 'border-brand-500 bg-brand-50/50 ring-2 ring-brand-500/20 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
-                    }`}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${quoteType === 'valor_emprestimo'
+                      ? 'border-brand-500 bg-brand-50/50 ring-2 ring-brand-500/20 shadow-sm'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
+                      }`}
                   >
                     <div className="flex items-center justify-between mb-1.5">
                       <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${quoteType === 'valor_emprestimo' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
@@ -1630,11 +1643,10 @@ export const SimulationsManagement: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setQuoteType('valor_parcela')}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      quoteType === 'valor_parcela'
-                        ? 'border-brand-500 bg-brand-50/50 ring-2 ring-brand-500/20 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
-                    }`}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${quoteType === 'valor_parcela'
+                      ? 'border-brand-500 bg-brand-50/50 ring-2 ring-brand-500/20 shadow-sm'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
+                      }`}
                   >
                     <div className="flex items-center justify-between mb-1.5">
                       <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${quoteType === 'valor_parcela' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
@@ -1756,11 +1768,10 @@ export const SimulationsManagement: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveCadastralTab('pessoal')}
-                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  activeCadastralTab === 'pessoal'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${activeCadastralTab === 'pessoal'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+                  }`}
               >
                 <User className="w-3.5 h-3.5" />
                 <span className="truncate">Pessoal</span>
@@ -1768,11 +1779,10 @@ export const SimulationsManagement: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveCadastralTab('documento')}
-                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  activeCadastralTab === 'documento'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${activeCadastralTab === 'documento'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+                  }`}
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span className="truncate">Documento</span>
@@ -1780,11 +1790,10 @@ export const SimulationsManagement: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveCadastralTab('endereco')}
-                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  activeCadastralTab === 'endereco'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${activeCadastralTab === 'endereco'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+                  }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
                 <span className="truncate">Endereço</span>
@@ -1792,11 +1801,10 @@ export const SimulationsManagement: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveCadastralTab('bancario')}
-                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  activeCadastralTab === 'bancario'
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
+                className={`py-2 px-2.5 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5 ${activeCadastralTab === 'bancario'
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+                  }`}
               >
                 <Landmark className="w-3.5 h-3.5" />
                 <span className="truncate">Bancário</span>
@@ -2320,20 +2328,20 @@ export const SimulationsManagement: React.FC = () => {
                     offerHistoryData.length > 0
                       ? offerHistoryData
                       : [
-                          {
-                            id: 'initial',
-                            simulation_offer_id: selectedOfferForHistory.offer.id,
-                            simulation_lead_id: selectedOfferForHistory.sim.id,
-                            action: 'created',
-                            user_name:
-                              selectedOfferForHistory.offer.attendant_name ||
-                              (selectedOfferForHistory.offer.attendant_id === user?.id
-                                ? 'Você'
-                                : selectedOfferForHistory.sim.attendant_name || 'Consultor'),
-                            created_at: selectedOfferForHistory.offer.created_at,
-                            custom_fields: selectedOfferForHistory.offer.custom_fields,
-                          },
-                        ];
+                        {
+                          id: 'initial',
+                          simulation_offer_id: selectedOfferForHistory.offer.id,
+                          simulation_lead_id: selectedOfferForHistory.sim.id,
+                          action: 'created',
+                          user_name:
+                            selectedOfferForHistory.offer.attendant_name ||
+                            (selectedOfferForHistory.offer.attendant_id === user?.id
+                              ? 'Você'
+                              : selectedOfferForHistory.sim.attendant_name || 'Consultor'),
+                          created_at: selectedOfferForHistory.offer.created_at,
+                          custom_fields: selectedOfferForHistory.offer.custom_fields,
+                        },
+                      ];
 
                   return (
                     <div className="overflow-x-auto border border-slate-200 rounded-2xl">
@@ -2444,11 +2452,10 @@ export const SimulationsManagement: React.FC = () => {
       {/* Feedback Toast de Ações / Reprocessamento */}
       {actionFeedback && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 duration-300 ${
-            actionFeedback.type === 'success'
-              ? 'bg-slate-900/95 text-emerald-400 border-emerald-500/30 backdrop-blur-md'
-              : 'bg-slate-900/95 text-rose-400 border-rose-500/30 backdrop-blur-md'
-          }`}
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 duration-300 ${actionFeedback.type === 'success'
+            ? 'bg-slate-900/95 text-emerald-400 border-emerald-500/30 backdrop-blur-md'
+            : 'bg-slate-900/95 text-rose-400 border-rose-500/30 backdrop-blur-md'
+            }`}
         >
           {actionFeedback.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
