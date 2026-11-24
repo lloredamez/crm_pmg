@@ -46,6 +46,7 @@ export interface SimulationLeadData {
   agencia?: string | null;
   conta?: string | null;
   conta_digito?: string | null;
+  agencia_mercantil?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -54,6 +55,17 @@ export interface Bank {
   id: string;
   code: string;
   name: string;
+  is_active: boolean;
+}
+
+export interface MercantilAgency {
+  id: string;
+  numero_agencia: string;
+  nome_agencia: string;
+  endereco?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
   is_active: boolean;
 }
 

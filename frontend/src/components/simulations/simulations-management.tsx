@@ -39,8 +39,9 @@ import {
   fetchSimulationOfferHistory,
   updateSimulationCadastralData,
   fetchBanks,
+  fetchMercantilAgencies,
 } from '@/features/simulations/api';
-import { Simulation, SimulationOffer, SimulationOfferHistory, SimulationPaginationResponse, Bank } from '@/features/leads/types';
+import { Simulation, SimulationOffer, SimulationOfferHistory, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
 import { useSocket } from '@/features/socket/socket-provider';
 import { useAuth } from '@/features/auth/auth-provider';
 
@@ -347,6 +348,14 @@ export const SimulationsManagement: React.FC = () => {
   });
   const banks = banksData || [];
 
+  // Consulta da lista de Agências Mercantil para o Select
+  const { data: mercantilAgenciesData } = useQuery<MercantilAgency[]>({
+    queryKey: ['mercantil-agencies'],
+    queryFn: fetchMercantilAgencies,
+    staleTime: 1000 * 60 * 30, // 30 minutos de cache
+  });
+  const mercantilAgencies = mercantilAgenciesData || [];
+
   // Estado dos campos do formulário cadastral
   const [cadForm, setCadForm] = useState({
     data_nascimento: '',
@@ -376,6 +385,7 @@ export const SimulationsManagement: React.FC = () => {
     agencia: '',
     conta: '',
     conta_digito: '',
+    agencia_mercantil: '',
   });
 
   const [isFetchingCep, setIsFetchingCep] = useState(false);
@@ -418,6 +428,7 @@ export const SimulationsManagement: React.FC = () => {
       agencia: c?.agencia || '',
       conta: c?.conta || '',
       conta_digito: c?.conta_digito || '',
+      agencia_mercantil: c?.agencia_mercantil || '',
     });
 
     setIsCadastralModalOpen(true);
@@ -657,6 +668,7 @@ export const SimulationsManagement: React.FC = () => {
         agencia: cadForm.agencia.trim() || null,
         conta: cadForm.conta.trim() || null,
         conta_digito: cadForm.conta_digito.trim() || null,
+        agencia_mercantil: cadForm.agencia_mercantil.trim() || null,
       };
 
       await updateSimulationCadastralData(selectedLeadForCadastral.id, payload);
@@ -1231,7 +1243,7 @@ export const SimulationsManagement: React.FC = () => {
                                       <div>
                                         <span className="text-slate-400">Banco:</span>{' '}
                                         <strong className="font-semibold text-slate-800" title={sim.cadastral_data.banco_nome || undefined}>
-                                          {sim.cadastral_data.banco_numero
+                                          {sim.cadastral_data.banco_numero && sim.cadastral_data.banco_numero !== 'MIGRAR_MERCANTIL'
                                             ? `${sim.cadastral_data.banco_numero} - `
                                             : ''}
                                           {sim.cadastral_data.banco_nome || '-'}
@@ -2218,8 +2230,39 @@ export const SimulationsManagement: React.FC = () => {
               )}
 
               {/* Aba: Dados Bancários */}
-              {activeCadastralTab === 'bancario' && (
+              {activeCadastralTab === 'bancario' && (() => {
+                const isMigrateMercantil = cadForm.banco_numero === 'MIGRAR_MERCANTIL';
+                return (
                 <div className="space-y-3">
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100/70 transition-colors cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isMigrateMercantil}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setCadForm({
+                            ...cadForm,
+                            banco_numero: 'MIGRAR_MERCANTIL',
+                            banco_nome: 'Migrar para mercantil',
+                            agencia: '',
+                            conta: '',
+                            conta_digito: '',
+                          });
+                        } else {
+                          setCadForm({
+                            ...cadForm,
+                            banco_numero: '',
+                            banco_nome: '',
+                          });
+                        }
+                      }}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span className="text-xs font-bold text-slate-800">
+                      Migrar para mercantil
+                    </span>
+                  </label>
+
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
                       <span>Banco (Instituição Financeira)</span>
@@ -2228,7 +2271,8 @@ export const SimulationsManagement: React.FC = () => {
                       </span>
                     </label>
                     <select
-                      value={cadForm.banco_numero}
+                      disabled={isMigrateMercantil}
+                      value={isMigrateMercantil ? '' : cadForm.banco_numero}
                       onChange={(e) => {
                         const code = e.target.value;
                         const sel = banks.find((b) => b.code === code);
@@ -2238,7 +2282,7 @@ export const SimulationsManagement: React.FC = () => {
                           banco_nome: sel ? sel.name : '',
                         });
                       }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium cursor-pointer"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium cursor-pointer disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <option value="">Selecione um banco...</option>
                       {banks.map((b) => (
@@ -2249,7 +2293,7 @@ export const SimulationsManagement: React.FC = () => {
                     </select>
                   </div>
 
-                  {cadForm.banco_nome && (
+                  {cadForm.banco_nome && !isMigrateMercantil && (
                     <div className="p-2.5 bg-indigo-50/70 border border-indigo-200/60 rounded-xl text-xs flex items-center gap-2">
                       <Landmark className="w-4 h-4 text-indigo-600 shrink-0" />
                       <span className="text-[11px] text-indigo-800 font-semibold">
@@ -2266,9 +2310,10 @@ export const SimulationsManagement: React.FC = () => {
                       <input
                         type="text"
                         placeholder="Ex: 0001"
+                        disabled={isMigrateMercantil}
                         value={cadForm.agencia}
                         onChange={(e) => setCadForm({ ...cadForm, agencia: e.target.value })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </div>
                     <div>
@@ -2278,9 +2323,10 @@ export const SimulationsManagement: React.FC = () => {
                       <input
                         type="text"
                         placeholder="Ex: 1234567"
+                        disabled={isMigrateMercantil}
                         value={cadForm.conta}
                         onChange={(e) => setCadForm({ ...cadForm, conta: e.target.value })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </div>
                     <div>
@@ -2291,14 +2337,38 @@ export const SimulationsManagement: React.FC = () => {
                         type="text"
                         maxLength={4}
                         placeholder="Ex: 8"
+                        disabled={isMigrateMercantil}
                         value={cadForm.conta_digito}
                         onChange={(e) => setCadForm({ ...cadForm, conta_digito: e.target.value.toUpperCase() })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all uppercase"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all uppercase disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-60"
                       />
                     </div>
                   </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
+                      <span>Agência Mercantil</span>
+                      <span className="text-[10px] font-normal text-slate-400">
+                        {mercantilAgencies.length} agências disponíveis
+                      </span>
+                    </label>
+                    <select
+                      value={cadForm.agencia_mercantil}
+                      onChange={(e) => setCadForm({ ...cadForm, agencia_mercantil: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium cursor-pointer"
+                    >
+                      <option value="">Selecione uma agência mercantil...</option>
+                      {mercantilAgencies.map((ag) => (
+                        <option key={ag.id} value={ag.numero_agencia}>
+                          {ag.numero_agencia} - {ag.nome_agencia}
+                          {ag.cidade && ag.uf ? ` (${ag.cidade}/${ag.uf})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* Botões do Rodapé */}
               <div className="flex gap-2.5 pt-3 border-t border-slate-100 shrink-0">

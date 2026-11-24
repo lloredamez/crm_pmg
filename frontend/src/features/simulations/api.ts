@@ -1,4 +1,4 @@
-import { Simulation, SimulationOfferHistory, SimulationPaginationResponse, Bank } from '@/features/leads/types';
+import { Simulation, SimulationOfferHistory, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
 import { getApiUrl } from '@/lib/config';
 
 const getAuthHeaders = (): Record<string, string> => {
@@ -141,5 +141,13 @@ export async function fetchBanks(): Promise<Bank[]> {
     headers: getAuthHeaders(),
   });
   return handleResponse<Bank[]>(res);
+}
+
+export async function fetchMercantilAgencies(): Promise<MercantilAgency[]> {
+  const API_URL = getApiUrl();
+  const res = await fetch(`${API_URL}/api/v1/banks/mercantil-agencies`, {
+    headers: getAuthHeaders(),
+  });
+  return handleResponse<MercantilAgency[]>(res);
 }
 
