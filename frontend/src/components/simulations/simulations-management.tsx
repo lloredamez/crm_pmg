@@ -266,6 +266,11 @@ export const SimulationsManagement: React.FC = () => {
     return st === 'failed' || st === 'error' || st === 'reprovado' || st === 'rejeitado' || st === 'rejected';
   };
 
+  const isOfferPendingStatus = (status?: string | null): boolean => {
+    const st = (status || 'pending').toLowerCase();
+    return st === 'pending' || st === 'pendente';
+  };
+
   const isOfferExpiredForTyping = (offer: SimulationOffer, currentNow: number): boolean => {
     const dateStr = offer.updated_at || offer.created_at;
     if (!dateStr) return true;
@@ -280,6 +285,14 @@ export const SimulationsManagement: React.FC = () => {
       setActionFeedback({
         type: 'error',
         message: 'A digitação está desabilitada: esta cotação está com status de erro/recusado.',
+      });
+      return;
+    }
+
+    if (isOfferPendingStatus(offer.status)) {
+      setActionFeedback({
+        type: 'error',
+        message: 'A digitação está desabilitada: esta cotação ainda está pendente.',
       });
       return;
     }
@@ -1383,7 +1396,8 @@ export const SimulationsManagement: React.FC = () => {
                                               {(() => {
                                                 const isExpired = isOfferExpiredForTyping(offer, nowTime);
                                                 const isErrorStatus = isOfferErrorStatus(offer.status);
-                                                const isTypingDisabled = isExpired || isErrorStatus;
+                                                const isPendingStatus = isOfferPendingStatus(offer.status);
+                                                const isTypingDisabled = isExpired || isErrorStatus || isPendingStatus;
                                                 return (
                                                   <button
                                                     type="button"
@@ -1401,9 +1415,11 @@ export const SimulationsManagement: React.FC = () => {
                                                     title={
                                                       isErrorStatus
                                                         ? 'Digitação desabilitada: esta cotação está com status de erro/recusado'
-                                                        : isExpired
-                                                          ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
-                                                          : 'Digitar proposta: envia todos os dados do cliente'
+                                                        : isPendingStatus
+                                                          ? 'Digitação desabilitada: esta cotação ainda está pendente'
+                                                          : isExpired
+                                                            ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
+                                                            : 'Digitar proposta: envia todos os dados do cliente'
                                                     }
                                                   >
                                                     <Send
