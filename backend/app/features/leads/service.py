@@ -199,6 +199,7 @@ class LeadService:
                 unit_id=primary_unit_id,
             )
             self.db.add(bucket_lead)
+            await self.db.flush()
 
             # Registrar eventos de linha do tempo
             await record_lead_event(

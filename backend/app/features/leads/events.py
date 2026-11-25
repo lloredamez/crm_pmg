@@ -25,6 +25,10 @@ async def record_lead_event(
     Resolve automaticamente o nome do atendente caso não seja fornecido e attendant_id esteja presente.
     """
     try:
+        if not lead_id:
+            logger.error(f"Tentativa de registrar evento '{event_type}' sem lead_id válido.")
+            return None
+
         now = created_at or datetime.now(timezone.utc)
         resolved_attendant_name = attendant_name
 
