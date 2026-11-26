@@ -12,6 +12,7 @@ class SimulationCreate(BaseModel):
 class SimulationQuoteCreate(BaseModel):
     tipo_simulacao: str = Field(..., description="Tipo da simulação: 'valor_parcela' ou 'valor_emprestimo'")
     valor_simulado: float = Field(..., gt=0, description="Valor numérico a ser simulado")
+    simulation_product_id: Optional[UUID] = Field(None, description="ID do produto da simulação")
     produto_id: Optional[str] = Field(None, description="ID do produto externo")
     notes: Optional[str] = Field(None, description="Observações adicionais para esta cotação")
 
@@ -31,6 +32,8 @@ class SimulationOfferHistoryResponse(BaseModel):
 class SimulationOfferResponse(BaseModel):
     id: UUID
     simulation_lead_id: UUID
+    simulation_product_id: Optional[UUID] = None
+    produto_id: Optional[str] = None
     attendant_id: Optional[UUID] = None
     attendant_name: Optional[str] = None
     id_condicao_financiamento: Optional[str] = None
@@ -57,7 +60,6 @@ class SimulationLeadDataResponse(BaseModel):
     estado_civil: Optional[str] = None
     nome_mae: Optional[str] = None
     numero_referencial_ipc: Optional[int] = None
-    numero_beneficio: Optional[str] = None
     valor_renda: Optional[float] = None
     cep: Optional[str] = None
     tipo_logradouro: Optional[str] = None
@@ -92,7 +94,6 @@ class SimulationLeadDataUpdate(BaseModel):
     estado_civil: Optional[str] = None
     nome_mae: Optional[str] = None
     numero_referencial_ipc: Optional[int] = None
-    numero_beneficio: Optional[str] = None
     valor_renda: Optional[float] = None
     cep: Optional[str] = None
     tipo_logradouro: Optional[str] = None
@@ -151,6 +152,8 @@ class SimulationUpdate(BaseModel):
     notes: Optional[str] = Field(None, description="Observações sobre o cliente ou simulação")
     observacoes: Optional[str] = Field(None, description="Alias para notes")
     offers: Optional[List[Dict[str, Any]]] = Field(None, description="Múltiplas opções de ofertas retornadas pelo robô")
+    products: Optional[List[Dict[str, Any]]] = Field(None, description="Array de produtos com seus limites e cotações retornados pelo robô")
+    produtos: Optional[List[Dict[str, Any]]] = Field(None, description="Alias para products")
     custom_fields: Optional[Dict[str, Any]] = Field(default=None, description="Metadados adicionais da simulação")
 
     # Dados Cadastrais / Pessoais / Endereço / Contato / Documento (aceita flat ou nested)
@@ -211,6 +214,27 @@ class SimulationUpdate(BaseModel):
     contato: Optional[Dict[str, Any]] = None
     documento: Optional[Dict[str, Any]] = None
 
+class SimulationProductResponse(BaseModel):
+    id: UUID
+    simulation_lead_id: UUID
+    produto_id: str
+    nome_produto: Optional[str] = None
+    prazo_maximo: Optional[int] = None
+    valor_bruto_maximo: Optional[float] = None
+    valor_liberado_maximo: Optional[float] = None
+    valor_parcela_maximo: Optional[float] = None
+    numero_beneficio: Optional[str] = None
+    especie_beneficio: Optional[str] = None
+    observacao: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    offers: List[SimulationOfferResponse] = []
+    total_offers: int = 0
+
+    class Config:
+        from_attributes = True
+
+
 class SimulationResponse(BaseModel):
     id: UUID
     name: str
@@ -243,6 +267,7 @@ class SimulationResponse(BaseModel):
     custom_fields: Optional[Dict[str, Any]] = None
     offers: List[SimulationOfferResponse] = []
     total_offers: int = 0
+    products: List[SimulationProductResponse] = []
     cadastral_data: Optional[SimulationLeadDataResponse] = None
 
     class Config:

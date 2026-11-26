@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.simulation_lead import SimulationLead
+from app.models.simulation_product import SimulationProduct
 from app.models.simulation_offer import SimulationOffer
 from app.models.simulation_offer_history import SimulationOfferHistory
 from app.models.simulation_lead_data import SimulationLeadData
@@ -21,6 +22,7 @@ from app.schemas.simulation import (
     SimulationQuoteCreate,
     SimulationUpdate,
     SimulationResponse,
+    SimulationProductResponse,
     SimulationOfferResponse,
     SimulationOfferHistoryResponse,
     SimulationLeadDataResponse,
@@ -81,6 +83,10 @@ class SimulationService:
         notes_val = lead.notes
 
         # Mapeamento do histórico de simulações / propostas do lead
+        lead_products = getattr(lead, "products", None) or []
+        product_code_by_id = {str(p.id): p.produto_id for p in lead_products}
+        offers_by_product: dict = {}
+
         offers_list: List[SimulationOfferResponse] = []
         latest_offer: Optional[SimulationOffer] = None
         if lead.offers:
@@ -103,26 +109,58 @@ class SimulationService:
                                 created_at=h.created_at,
                             )
                         )
-                offers_list.append(
-                    SimulationOfferResponse(
-                        id=o.id,
-                        simulation_lead_id=o.simulation_lead_id,
-                        attendant_id=o.attendant_id,
-                        attendant_name=att_name,
-                        id_condicao_financiamento=o.id_condicao_financiamento,
-                        valor_bruto=o.valor_bruto,
-                        valor_liberado=o.valor_liberado,
-                        parcela=o.parcela,
-                        quantidade_parcelas=o.parcela,
-                        valor_parcela=o.valor_parcela,
-                        taxa_juros=o.taxa_juros,
-                        status=o.status or "pending",
-                        custom_fields=o.custom_fields,
-                        created_at=o.created_at,
-                        updated_at=o.updated_at,
-                        history=hist_items,
-                    )
+                prod_code = (
+                    product_code_by_id.get(str(o.simulation_product_id))
+                    if o.simulation_product_id
+                    else (o.custom_fields or {}).get("produto_id")
                 )
+                offer_resp = SimulationOfferResponse(
+                    id=o.id,
+                    simulation_lead_id=o.simulation_lead_id,
+                    simulation_product_id=o.simulation_product_id,
+                    produto_id=prod_code,
+                    attendant_id=o.attendant_id,
+                    attendant_name=att_name,
+                    id_condicao_financiamento=o.id_condicao_financiamento,
+                    valor_bruto=o.valor_bruto,
+                    valor_liberado=o.valor_liberado,
+                    parcela=o.parcela,
+                    quantidade_parcelas=o.parcela,
+                    valor_parcela=o.valor_parcela,
+                    taxa_juros=o.taxa_juros,
+                    status=o.status or "pending",
+                    custom_fields=o.custom_fields,
+                    created_at=o.created_at,
+                    updated_at=o.updated_at,
+                    history=hist_items,
+                )
+                offers_list.append(offer_resp)
+                if o.simulation_product_id:
+                    pid_key = str(o.simulation_product_id)
+                    offers_by_product.setdefault(pid_key, []).append(offer_resp)
+
+        products_list: List[SimulationProductResponse] = []
+        for p in lead_products:
+            p_offers = offers_by_product.get(str(p.id), [])
+            products_list.append(
+                SimulationProductResponse(
+                    id=p.id,
+                    simulation_lead_id=p.simulation_lead_id,
+                    produto_id=p.produto_id,
+                    nome_produto=p.nome_produto,
+                    prazo_maximo=p.prazo_maximo,
+                    valor_bruto_maximo=p.valor_bruto_maximo,
+                    valor_liberado_maximo=p.valor_liberado_maximo,
+                    valor_parcela_maximo=p.valor_parcela_maximo,
+                    numero_beneficio=p.numero_beneficio,
+                    especie_beneficio=p.especie_beneficio,
+                    observacao=p.observacao,
+                    created_at=p.created_at,
+                    updated_at=p.updated_at,
+                    offers=p_offers,
+                    total_offers=len(p_offers),
+                )
+            )
 
         cadastral_resp = None
         if getattr(lead, "cadastral_data", None):
@@ -135,7 +173,6 @@ class SimulationService:
                 estado_civil=c.estado_civil,
                 nome_mae=c.nome_mae,
                 numero_referencial_ipc=c.numero_referencial_ipc,
-                numero_beneficio=c.numero_beneficio,
                 valor_renda=c.valor_renda,
                 cep=c.cep,
                 tipo_logradouro=c.tipo_logradouro,
@@ -164,28 +201,27 @@ class SimulationService:
 
         # Campos de status e metadados adicionais
         sim_status = latest_offer.status if latest_offer and latest_offer.status else (lead.simulation_status or "pending")
+        primary_product = lead_products[0] if lead_products else None
 
-        # Os campos prazo_maximo, valor_bruto_maximo, valor_liberado_maximo e valor_parcela_maximo
-        # contêm os limites máximos do cliente aprovados no lead e permanecem fixos, nunca alterados por cotações maiores.
         return SimulationResponse(
             id=lead.id,
             name=lead.name or "Aguardando simulação...",
             cpf=lead.cpf,
             phone=lead.phone,
             proposta_prospect_id=lead.proposta_prospect_id,
-            produto_id=lead.produto_id,
-            ProdutoId=lead.produto_id,
-            nome_produto=lead.nome_produto,
-            NomeProduto=lead.nome_produto,
-            valor_bruto_maximo=lead.valor_bruto_maximo,
-            margem=lead.valor_bruto_maximo,
-            prazo=lead.prazo_maximo,
-            prazo_maximo=lead.prazo_maximo,
-            valor_liberado_maximo=lead.valor_liberado_maximo,
-            valor_parcela_maximo=lead.valor_parcela_maximo,
-            valor_liberado=lead.valor_liberado_maximo,
-            quantidade_parcelas=lead.prazo_maximo,
-            valor_parcela=lead.valor_parcela_maximo,
+            produto_id=primary_product.produto_id if primary_product else None,
+            ProdutoId=primary_product.produto_id if primary_product else None,
+            nome_produto=primary_product.nome_produto if primary_product else None,
+            NomeProduto=primary_product.nome_produto if primary_product else None,
+            valor_bruto_maximo=primary_product.valor_bruto_maximo if primary_product else None,
+            margem=primary_product.valor_bruto_maximo if primary_product else None,
+            prazo=primary_product.prazo_maximo if primary_product else None,
+            prazo_maximo=primary_product.prazo_maximo if primary_product else None,
+            valor_liberado_maximo=primary_product.valor_liberado_maximo if primary_product else None,
+            valor_parcela_maximo=primary_product.valor_parcela_maximo if primary_product else None,
+            valor_liberado=primary_product.valor_liberado_maximo if primary_product else None,
+            quantidade_parcelas=primary_product.prazo_maximo if primary_product else None,
+            valor_parcela=primary_product.valor_parcela_maximo if primary_product else None,
             notes=notes_val,
             observacoes=notes_val,
             simulation_status=sim_status,
@@ -199,8 +235,74 @@ class SimulationService:
             custom_fields=lead.custom_fields,
             offers=offers_list,
             total_offers=len(offers_list),
+            products=products_list,
             cadastral_data=cadastral_resp,
         )
+
+    async def _upsert_product(
+        self,
+        lead: SimulationLead,
+        produto_id: str,
+        now: datetime,
+        nome_produto: Optional[str] = None,
+        valor_bruto_maximo: Optional[float] = None,
+        valor_liberado_maximo: Optional[float] = None,
+        prazo_maximo: Optional[int] = None,
+        valor_parcela_maximo: Optional[float] = None,
+        numero_beneficio: Optional[str] = None,
+        especie_beneficio: Optional[str] = None,
+        observacao: Optional[str] = None,
+    ) -> SimulationProduct:
+        clean_prod_id = str(produto_id).strip() or "default"
+        existing: Optional[SimulationProduct] = None
+        for p in (getattr(lead, "products", None) or []):
+            if str(p.produto_id).strip() == clean_prod_id:
+                existing = p
+                break
+
+        clean_obs = observacao.strip() if isinstance(observacao, str) and observacao.strip() else None
+        clean_num_ben = numero_beneficio.strip() if isinstance(numero_beneficio, str) and numero_beneficio.strip() else None
+        clean_esp_ben = especie_beneficio.strip() if isinstance(especie_beneficio, str) and especie_beneficio.strip() else None
+
+        if not existing:
+            existing = SimulationProduct(
+                simulation_lead_id=lead.id,
+                produto_id=clean_prod_id,
+                nome_produto=nome_produto.strip() if isinstance(nome_produto, str) and nome_produto.strip() else None,
+                valor_bruto_maximo=valor_bruto_maximo,
+                valor_liberado_maximo=valor_liberado_maximo,
+                prazo_maximo=prazo_maximo,
+                valor_parcela_maximo=valor_parcela_maximo,
+                numero_beneficio=clean_num_ben,
+                especie_beneficio=clean_esp_ben,
+                observacao=clean_obs,
+                created_at=now,
+                updated_at=now,
+            )
+            self.db.add(existing)
+            await self.db.flush()
+            if lead.products is not None:
+                lead.products.append(existing)
+        else:
+            if isinstance(nome_produto, str) and nome_produto.strip():
+                existing.nome_produto = nome_produto.strip()
+            if valor_bruto_maximo is not None:
+                existing.valor_bruto_maximo = float(valor_bruto_maximo)
+            if valor_liberado_maximo is not None:
+                existing.valor_liberado_maximo = float(valor_liberado_maximo)
+            if prazo_maximo is not None:
+                existing.prazo_maximo = int(prazo_maximo)
+            if valor_parcela_maximo is not None:
+                existing.valor_parcela_maximo = float(valor_parcela_maximo)
+            if numero_beneficio is not None:
+                existing.numero_beneficio = clean_num_ben
+            if especie_beneficio is not None:
+                existing.especie_beneficio = clean_esp_ben
+            if observacao is not None:
+                existing.observacao = clean_obs
+            existing.updated_at = now
+
+        return existing
 
     async def create_simulation(self, current_user: User, data: SimulationCreate) -> SimulationResponse:
         clean_cpf = _clean_cpf(data.cpf)
@@ -223,6 +325,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(or_(SimulationLead.cpf == clean_cpf, SimulationLead.cpf == formatted_cpf))
@@ -255,24 +358,12 @@ class SimulationService:
             self.db.add(lead)
             await self.db.flush()
 
-        # 2. Criação do novo registro individual de simulação/cálculo vinculado ao consultor atual
-        new_offer = SimulationOffer(
-            simulation_lead_id=lead.id,
-            attendant_id=current_user.id,
-            status="pending",
-            created_at=now,
-            updated_at=now
-        )
-        self.db.add(new_offer)
-        await self.db.flush()
-
-        # 3. Disparo do Webhook externo configurado no .env
+        # 2. Disparo do Webhook externo configurado no .env
         webhook_url = _get_simulation_webhook_url()
         if webhook_url:
             webhook_payload = {
                 "event": "simulation_created",
                 "lead_id": str(lead.id),
-                "offer_id": str(new_offer.id),
                 "cpf": clean_cpf,
                 "cpf_formatted": formatted_cpf,
                 "phone": lead.phone or formatted_phone,
@@ -291,7 +382,7 @@ class SimulationService:
                 }
                 async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
                     resp = await client.post(webhook_url, json=webhook_payload, headers=headers)
-                    logger.info(f"Resposta do webhook de simulação para {lead.id} (offer {new_offer.id}): HTTP {resp.status_code} - {resp.text[:300]}")
+                    logger.info(f"Resposta do webhook de simulação para {lead.id}: HTTP {resp.status_code} - {resp.text[:300]}")
                     if resp.is_success:
                         lead.webhook_sent_at = datetime.now(timezone.utc)
                     else:
@@ -310,6 +401,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead.id)
@@ -352,6 +444,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
@@ -400,6 +493,7 @@ class SimulationService:
                 "simulation_status": lead_loaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "cadastral_data": response.cadastral_data.model_dump(mode="json") if response.cadastral_data else None,
                 "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
             })
@@ -420,6 +514,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
@@ -438,18 +533,39 @@ class SimulationService:
             raise ValueError("O valor a ser simulado deve ser maior que zero.")
 
         now = datetime.now(timezone.utc)
-        product_id = lead.produto_id or data.produto_id
+        target_product: Optional[SimulationProduct] = None
+        if data.simulation_product_id:
+            for p in (lead.products or []):
+                if str(p.id) == str(data.simulation_product_id):
+                    target_product = p
+                    break
+        if not target_product and data.produto_id:
+            clean_req_prod = data.produto_id.strip()
+            for p in (lead.products or []):
+                if str(p.produto_id).strip() == clean_req_prod:
+                    target_product = p
+                    break
+            if not target_product:
+                target_product = await self._upsert_product(lead=lead, produto_id=clean_req_prod, now=now)
+        if not target_product and lead.products:
+            target_product = lead.products[0]
 
-        # Atualiza produto_id no lead se fornecido e ainda não preenchido
-        if not lead.produto_id and data.produto_id:
-            lead.produto_id = data.produto_id.strip()
+        if target_product and target_product.valor_liberado_maximo is not None and target_product.valor_liberado_maximo <= 0:
+            raise ValueError("Não é possível solicitar cotação: o Valor Máx. Liberado deste produto é zero.")
 
-        # Cria nova oferta pendente vinculada ao atendente
+        product_id = (
+            target_product.produto_id
+            if target_product
+            else (data.produto_id.strip() if data.produto_id else None)
+        )
+
+        # Cria nova oferta pendente vinculada ao atendente e ao produto
         v_liberado = valor if tipo == "valor_emprestimo" else None
         v_parcela = valor if tipo == "valor_parcela" else None
 
         new_offer = SimulationOffer(
             simulation_lead_id=lead.id,
+            simulation_product_id=target_product.id if target_product else None,
             attendant_id=current_user.id,
             valor_liberado=v_liberado,
             valor_parcela=v_parcela,
@@ -457,6 +573,7 @@ class SimulationService:
             custom_fields={
                 "tipo_simulacao": tipo,
                 "valor_simulado": valor,
+                "produto_id": product_id,
                 "notes": data.notes
             },
             created_at=now,
@@ -540,6 +657,7 @@ class SimulationService:
                 "simulation_status": lead_loaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
             })
         except Exception as e:
@@ -559,6 +677,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
@@ -577,6 +696,9 @@ class SimulationService:
 
         if not target_offer:
             raise LookupError("Cotação não encontrada para esta simulação.")
+
+        if target_offer.valor_bruto is None or float(target_offer.valor_bruto) <= 0:
+            raise ValueError("Não é possível reprocessar esta cotação: o Valor Bruto é zero ou nulo.")
 
         custom = target_offer.custom_fields or {}
         tipo = custom.get("tipo_simulacao")
@@ -597,7 +719,17 @@ class SimulationService:
             valor = 0.0
 
         notes = custom.get("notes") or lead.notes
-        product_id = lead.produto_id or custom.get("produto_id")
+        target_product: Optional[SimulationProduct] = None
+        if target_offer.simulation_product_id and lead.products:
+            for p in lead.products:
+                if str(p.id) == str(target_offer.simulation_product_id):
+                    target_product = p
+                    break
+        product_id = (
+            target_product.produto_id
+            if target_product
+            else (custom.get("produto_id") or (lead.products[0].produto_id if lead.products else None))
+        )
 
         now = datetime.now(timezone.utc)
         target_offer.status = "pending"
@@ -669,6 +801,7 @@ class SimulationService:
                 "simulation_status": lead_loaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
             })
         except Exception as e:
@@ -688,6 +821,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
@@ -706,6 +840,9 @@ class SimulationService:
 
         if not target_offer:
             raise LookupError("Cotação não encontrada para esta simulação.")
+
+        if target_offer.valor_bruto is None or float(target_offer.valor_bruto) <= 0:
+            raise ValueError("Não é possível reprocessar esta cotação: o Valor Bruto é zero ou nulo.")
 
         custom = target_offer.custom_fields or {}
         tipo = custom.get("tipo_simulacao")
@@ -726,7 +863,17 @@ class SimulationService:
             valor = 0.0
 
         notes = custom.get("notes") or lead.notes
-        product_id = lead.produto_id or custom.get("produto_id")
+        target_product: Optional[SimulationProduct] = None
+        if target_offer.simulation_product_id and lead.products:
+            for p in lead.products:
+                if str(p.id) == str(target_offer.simulation_product_id):
+                    target_product = p
+                    break
+        product_id = (
+            target_product.produto_id
+            if target_product
+            else (custom.get("produto_id") or (lead.products[0].produto_id if lead.products else None))
+        )
 
         now = datetime.now(timezone.utc)
         target_offer.status = "pending"
@@ -820,6 +967,7 @@ class SimulationService:
                 "simulation_status": lead_loaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
             })
         except Exception as e:
@@ -839,6 +987,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
             .where(SimulationLead.id == lead_id)
@@ -870,6 +1019,12 @@ class SimulationService:
                 raise ValueError("A digitação não pode ser realizada: a última atualização desta oferta ocorreu há mais de 5 minutos.")
 
         cad = lead.cadastral_data
+        target_product: Optional[SimulationProduct] = None
+        if target_offer.simulation_product_id and lead.products:
+            for p in lead.products:
+                if str(p.id) == str(target_offer.simulation_product_id):
+                    target_product = p
+                    break
 
         # Montar payload completo com todos os dados do cliente e da proposta
         webhook_payload = {
@@ -877,69 +1032,12 @@ class SimulationService:
             "action": "digitar",
             "lead_id": str(lead.id),
             "offer_id": str(target_offer.id),
+            "simulation_product_id": str(target_product.id) if target_product else None,
             "id_condicao_financiamento": target_offer.id_condicao_financiamento,
-            "produto_id": lead.produto_id or (target_offer.custom_fields or {}).get("produto_id"),
-            "nome_produto": lead.nome_produto,
+            "produto_id": target_product.produto_id if target_product else ((target_offer.custom_fields or {}).get("produto_id") or (lead.products[0].produto_id if lead.products else None)),
+            "nome_produto": target_product.nome_produto if target_product else (lead.products[0].nome_produto if lead.products else None),
+            "numero_beneficio": target_product.numero_beneficio if target_product else None,
             "proposta_prospect_id": lead.proposta_prospect_id,
-
-            # Dados do cliente no topo para acesso rápido
-            "nome": lead.name,
-            "cpf": _clean_cpf(lead.cpf),
-            "cpf_formatted": lead.cpf,
-            "phone": lead.phone,
-            "phone_clean": _clean_phone(lead.phone) if lead.phone else None,
-            "notes": lead.notes,
-            "prazo_maximo": lead.prazo_maximo,
-            "valor_bruto_maximo": lead.valor_bruto_maximo,
-            "valor_liberado_maximo": lead.valor_liberado_maximo,
-            "valor_parcela_maximo": lead.valor_parcela_maximo,
-
-            # Dados da oferta selecionada
-            "valor_bruto": target_offer.valor_bruto,
-            "valor_liberado": target_offer.valor_liberado,
-            "parcela": target_offer.parcela,
-            "quantidade_parcelas": target_offer.parcela,
-            "valor_parcela": target_offer.valor_parcela,
-            "taxa_juros": target_offer.taxa_juros,
-            "status_oferta": target_offer.status,
-
-            # Dados cadastrais pessoais e de renda
-            "data_nascimento": cad.data_nascimento if cad else None,
-            "sexo": cad.sexo if cad else None,
-            "estado_civil": cad.estado_civil if cad else None,
-            "nome_mae": cad.nome_mae if cad else None,
-            "numero_referencial_ipc": cad.numero_referencial_ipc if cad else None,
-            "numero_beneficio": cad.numero_beneficio if cad else None,
-            "valor_renda": cad.valor_renda if cad else None,
-
-            # Endereço
-            "cep": cad.cep if cad else None,
-            "tipo_logradouro": cad.tipo_logradouro if cad else None,
-            "logradouro": cad.logradouro if cad else None,
-            "numero": cad.numero if cad else None,
-            "bairro": cad.bairro if cad else None,
-            "cidade": cad.cidade if cad else None,
-            "uf": cad.uf if cad else None,
-
-            # Contato adicional
-            "ddd_celular": cad.ddd_celular if cad else None,
-            "numero_celular": cad.numero_celular if cad else None,
-            "email": cad.email if cad else None,
-
-            # Documento de identificação
-            "tipo_documento": cad.tipo_documento if cad else None,
-            "numero_documento": cad.numero_documento if cad else None,
-            "orgao_emissor": cad.orgao_emissor if cad else None,
-            "uf_orgao_emissor": cad.uf_orgao_emissor if cad else None,
-            "data_emissao": cad.data_emissao if cad else None,
-
-            # Dados bancários
-            "banco_numero": cad.banco_numero if cad else None,
-            "banco_nome": cad.banco_nome if cad else None,
-            "agencia": cad.agencia if cad else None,
-            "conta": cad.conta if cad else None,
-            "conta_digito": cad.conta_digito if cad else None,
-            "agencia_mercantil": cad.agencia_mercantil if cad else None,
 
             # Atendente responsável pela digitação
             "attendant_id": str(current_user.id),
@@ -956,10 +1054,10 @@ class SimulationService:
                 "phone": lead.phone,
                 "phone_clean": _clean_phone(lead.phone) if lead.phone else None,
                 "notes": lead.notes,
-                "prazo_maximo": lead.prazo_maximo,
-                "valor_bruto_maximo": lead.valor_bruto_maximo,
-                "valor_liberado_maximo": lead.valor_liberado_maximo,
-                "valor_parcela_maximo": lead.valor_parcela_maximo,
+                "prazo_maximo": target_product.prazo_maximo if target_product else None,
+                "valor_bruto_maximo": target_product.valor_bruto_maximo if target_product else None,
+                "valor_liberado_maximo": target_product.valor_liberado_maximo if target_product else None,
+                "valor_parcela_maximo": target_product.valor_parcela_maximo if target_product else None,
                 "custom_fields": lead.custom_fields or {},
                 "cadastral": {
                     "data_nascimento": cad.data_nascimento if cad else None,
@@ -967,7 +1065,6 @@ class SimulationService:
                     "estado_civil": cad.estado_civil if cad else None,
                     "nome_mae": cad.nome_mae if cad else None,
                     "numero_referencial_ipc": cad.numero_referencial_ipc if cad else None,
-                    "numero_beneficio": cad.numero_beneficio if cad else None,
                     "valor_renda": cad.valor_renda if cad else None,
                     "cep": cad.cep if cad else None,
                     "tipo_logradouro": cad.tipo_logradouro if cad else None,
@@ -1069,6 +1166,7 @@ class SimulationService:
                 "simulation_status": lead_loaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "cadastral_data": response.cadastral_data.model_dump(mode="json") if response.cadastral_data else None,
                 "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
             })
@@ -1120,6 +1218,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
         )
@@ -1194,6 +1293,7 @@ class SimulationService:
                 selectinload(SimulationLead.current_attendant),
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
                 selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
             )
         )
@@ -1256,39 +1356,7 @@ class SimulationService:
             lead.proposta_prospect_id = str(prop_id).strip()
 
         prod_id = data.produto_id if data.produto_id is not None else data.ProdutoId
-        if prod_id is not None:
-            lead.produto_id = str(prod_id).strip()
-
         prod_name = data.nome_produto if data.nome_produto is not None else data.NomeProduto
-        if prod_name is not None:
-            lead.nome_produto = str(prod_name).strip()
-
-        # Limites máximos disponíveis para o cliente (teto de valor bruto, prazo, valor liberado e parcela)
-        # Preenchidos na chamada do webhook e permanecem fixos
-        if data.valor_bruto_maximo is not None:
-            lead.valor_bruto_maximo = float(data.valor_bruto_maximo)
-        elif data.margem is not None:
-            lead.valor_bruto_maximo = float(data.margem)
-
-        if data.valor_liberado_maximo is not None:
-            lead.valor_liberado_maximo = float(data.valor_liberado_maximo)
-        elif lead.valor_liberado_maximo is None and data.valor_liberado is not None and not data.create_new:
-            lead.valor_liberado_maximo = float(data.valor_liberado)
-
-        if data.prazo_maximo is not None:
-            lead.prazo_maximo = int(data.prazo_maximo)
-        elif data.prazo is not None:
-            lead.prazo_maximo = int(data.prazo)
-        elif lead.prazo_maximo is None and data.quantidade_parcelas is not None and not data.create_new:
-            lead.prazo_maximo = int(data.quantidade_parcelas)
-
-        if data.valor_parcela_maximo is not None:
-            lead.valor_parcela_maximo = float(data.valor_parcela_maximo)
-        elif lead.valor_parcela_maximo is None and not data.create_new:
-            if data.valor_parcela is not None:
-                lead.valor_parcela_maximo = float(data.valor_parcela)
-            elif data.parcela is not None:
-                lead.valor_parcela_maximo = float(data.parcela)
 
         # Processamento e atualização dos Dados Cadastrais do Cliente (SimulationLeadData)
         cad_payload = data.dados_cadastrais or {}
@@ -1314,7 +1382,6 @@ class SimulationService:
         est_civil = _get_cad("estadoCivil", "estado_civil")
         mae_val = _get_cad("nomeMae", "nome_mae")
         ipc_val = _get_cad("numeroReferencialIpc", "numero_referencial_ipc")
-        beneficio_val = _get_cad("numeroBeneficio", "numero_beneficio")
         renda_val = _get_cad("valorRenda", "valor_renda")
         cep_val = _get_cad("cep")
         tipo_logr = _get_cad("tipoLogradouro", "tipo_logradouro")
@@ -1345,7 +1412,7 @@ class SimulationService:
         conta_dig = _get_cad("contaDigito", "conta_digito")
 
         has_cadastral = any(v is not None for v in [
-            dt_nasc, sexo_val, est_civil, mae_val, ipc_val, beneficio_val, renda_val,
+            dt_nasc, sexo_val, est_civil, mae_val, ipc_val, renda_val,
             cep_val, tipo_logr, logr_val, num_end, bairro_val, cidade_val, uf_val,
             ddd_cel, num_cel, email_val, tipo_doc, num_doc, org_emiss, uf_emiss, dt_emiss,
             banco_num, banco_nm, agencia_val, conta_val, conta_dig
@@ -1374,8 +1441,6 @@ class SimulationService:
                     cad_record.numero_referencial_ipc = int(ipc_val)
                 except (ValueError, TypeError):
                     pass
-            if beneficio_val is not None:
-                cad_record.numero_beneficio = str(beneficio_val).strip()
             if renda_val is not None:
                 try:
                     cad_record.valor_renda = float(renda_val)
@@ -1439,99 +1504,303 @@ class SimulationService:
         status_val = data.simulation_status or data.status
         normalized_status = status_val.strip().lower() if status_val else "completed"
 
-        # Atualização ou inserção das ofertas no histórico
-        if data.offers and isinstance(data.offers, list):
-            # Robô enviou múltiplas opções de parcelamento
-            for item in data.offers:
-                cond_id_item = (
-                    item.get("id_condicao_financiamento")
-                    or item.get("IdCondicaoFinanciamento")
-                    or item.get("idCondicaoFinanciamento")
-                    or item.get("condicao_financiamento_id")
+        products_payload = data.products if data.products is not None else data.produtos
+
+        # Atualização ou inserção por array de produtos (cada produto com seus limites e cotações)
+        if products_payload is not None and isinstance(products_payload, list):
+            any_completed = False
+            last_product_status = normalized_status
+            for p_item in products_payload:
+                if not isinstance(p_item, dict):
+                    continue
+
+                p_prop_id = p_item.get("proposta_prospect_id") or p_item.get("PropostaProspectId")
+                if p_prop_id is not None:
+                    lead.proposta_prospect_id = str(p_prop_id).strip()
+
+                p_prod_id = (
+                    p_item.get("produto_id")
+                    or p_item.get("ProdutoId")
+                    or p_item.get("id_produto")
+                    or p_item.get("product_id")
+                    or prod_id
+                    or (lead.products[0].produto_id if lead.products else None)
+                    or "default"
                 )
-                off = SimulationOffer(
-                    simulation_lead_id=lead.id,
-                    attendant_id=lead.current_attendant_id,
-                    id_condicao_financiamento=str(cond_id_item).strip() if cond_id_item is not None else None,
-                    valor_bruto=float(item.get("valor_bruto")) if item.get("valor_bruto") is not None else None,
-                    valor_liberado=float(item.get("valor_liberado")) if item.get("valor_liberado") is not None else None,
-                    parcela=int(item.get("parcela") or item.get("quantidade_parcelas")) if (item.get("parcela") or item.get("quantidade_parcelas")) is not None else None,
-                    valor_parcela=float(item.get("valor_parcela")) if item.get("valor_parcela") is not None else None,
-                    taxa_juros=float(item.get("taxa_juros")) if item.get("taxa_juros") is not None else None,
-                    status=str(item.get("status") or normalized_status).strip().lower(),
-                    custom_fields=item.get("custom_fields") or {},
-                    created_at=now,
-                    updated_at=now
+                p_nome_prod = (
+                    p_item.get("nome_produto")
+                    or p_item.get("NomeProduto")
+                    or p_item.get("product_name")
+                    or p_item.get("nome")
                 )
-                self.db.add(off)
-            lead.simulation_status = normalized_status
+
+                p_v_bruto_max = p_item.get("valor_bruto_maximo") if p_item.get("valor_bruto_maximo") is not None else p_item.get("margem")
+                p_v_lib_max = p_item.get("valor_liberado_maximo")
+                p_prazo_max = p_item.get("prazo_maximo") if p_item.get("prazo_maximo") is not None else p_item.get("prazo")
+                p_v_parc_max = p_item.get("valor_parcela_maximo")
+                p_obs = (
+                    p_item.get("observacao")
+                    if p_item.get("observacao") is not None
+                    else (p_item.get("observacoes") if p_item.get("observacoes") is not None else p_item.get("notes"))
+                )
+                p_num_ben = (
+                    p_item.get("NumeroBeneficio")
+                    if p_item.get("NumeroBeneficio") is not None
+                    else (p_item.get("numeroBeneficio") if p_item.get("numeroBeneficio") is not None else p_item.get("numero_beneficio"))
+                )
+                p_esp_ben = (
+                    p_item.get("EspecieBeneficio")
+                    if p_item.get("EspecieBeneficio") is not None
+                    else (p_item.get("especieBeneficio") if p_item.get("especieBeneficio") is not None else p_item.get("especie_beneficio"))
+                )
+
+                prod_obj = await self._upsert_product(
+                    lead=lead,
+                    produto_id=str(p_prod_id),
+                    now=now,
+                    nome_produto=str(p_nome_prod) if p_nome_prod is not None else None,
+                    valor_bruto_maximo=float(p_v_bruto_max) if p_v_bruto_max is not None else None,
+                    valor_liberado_maximo=float(p_v_lib_max) if p_v_lib_max is not None else None,
+                    prazo_maximo=int(p_prazo_max) if p_prazo_max is not None else None,
+                    valor_parcela_maximo=float(p_v_parc_max) if p_v_parc_max is not None else None,
+                    numero_beneficio=str(p_num_ben) if p_num_ben is not None else None,
+                    especie_beneficio=str(p_esp_ben) if p_esp_ben is not None else None,
+                    observacao=str(p_obs) if p_obs is not None else None,
+                )
+
+                p_status_raw = p_item.get("simulation_status") or p_item.get("status")
+                p_norm_status = str(p_status_raw).strip().lower() if p_status_raw else normalized_status
+                last_product_status = p_norm_status
+                if p_norm_status in ("completed", "aprovado", "concluido", "concluído"):
+                    any_completed = True
+
+                p_offers = p_item.get("offers") if isinstance(p_item.get("offers"), list) else p_item.get("cotacoes")
+                if isinstance(p_offers, list):
+                    for item in p_offers:
+                        if not isinstance(item, dict):
+                            continue
+                        cond_id_item = (
+                            item.get("id_condicao_financiamento")
+                            or item.get("IdCondicaoFinanciamento")
+                            or item.get("idCondicaoFinanciamento")
+                            or item.get("condicao_financiamento_id")
+                        )
+                        o_status = str(item.get("status") or p_norm_status).strip().lower()
+                        if o_status in ("completed", "aprovado", "concluido", "concluído"):
+                            any_completed = True
+                        o_parcela = item.get("parcela") if item.get("parcela") is not None else item.get("quantidade_parcelas")
+                        if item.get("prazo") is not None and o_parcela is None:
+                            o_parcela = item.get("prazo")
+                        o_val_parcela = item.get("valor_parcela")
+                        off = SimulationOffer(
+                            simulation_lead_id=lead.id,
+                            simulation_product_id=prod_obj.id,
+                            attendant_id=lead.current_attendant_id,
+                            id_condicao_financiamento=str(cond_id_item).strip() if cond_id_item is not None else None,
+                            valor_bruto=float(item.get("valor_bruto")) if item.get("valor_bruto") is not None else None,
+                            valor_liberado=float(item.get("valor_liberado")) if item.get("valor_liberado") is not None else None,
+                            parcela=int(o_parcela) if o_parcela is not None else None,
+                            valor_parcela=float(o_val_parcela) if o_val_parcela is not None else None,
+                            taxa_juros=float(item.get("taxa_juros")) if item.get("taxa_juros") is not None else None,
+                            status=o_status,
+                            custom_fields={**(item.get("custom_fields") or {}), "produto_id": prod_obj.produto_id},
+                            created_at=now,
+                            updated_at=now
+                        )
+                        self.db.add(off)
+                else:
+                    # Verifica se o próprio objeto do produto trouxe campos de uma cotação
+                    has_single_offer = any(
+                        p_item.get(k) is not None
+                        for k in (
+                            "offer_id", "valor_bruto", "valor_liberado", "valor_parcela",
+                            "parcela", "quantidade_parcelas", "taxa_juros",
+                            "id_condicao_financiamento", "IdCondicaoFinanciamento", "idCondicaoFinanciamento"
+                        )
+                    )
+                    if has_single_offer:
+                        target_offer: Optional[SimulationOffer] = None
+                        p_offer_id = p_item.get("offer_id")
+                        p_create_new = bool(p_item.get("create_new") or data.create_new)
+                        if not p_create_new and lead.offers:
+                            if p_offer_id:
+                                for o in lead.offers:
+                                    if str(o.id) == str(p_offer_id):
+                                        target_offer = o
+                                        break
+                            if not target_offer:
+                                for o in lead.offers:
+                                    if str(o.simulation_product_id) == str(prod_obj.id) and o.status == "pending":
+                                        target_offer = o
+                                        break
+                            if not target_offer:
+                                for o in lead.offers:
+                                    if str(o.simulation_product_id) == str(prod_obj.id):
+                                        target_offer = o
+                                        break
+
+                        if not target_offer:
+                            target_offer = SimulationOffer(
+                                simulation_lead_id=lead.id,
+                                simulation_product_id=prod_obj.id,
+                                attendant_id=data.attendant_id or lead.current_attendant_id,
+                                created_at=now,
+                                updated_at=now
+                            )
+                            self.db.add(target_offer)
+                        else:
+                            target_offer.simulation_product_id = prod_obj.id
+
+                        cond_id_item = (
+                            p_item.get("id_condicao_financiamento")
+                            or p_item.get("IdCondicaoFinanciamento")
+                            or p_item.get("idCondicaoFinanciamento")
+                            or p_item.get("condicao_financiamento_id")
+                        )
+                        if cond_id_item is not None:
+                            target_offer.id_condicao_financiamento = str(cond_id_item).strip()
+                        if p_item.get("valor_bruto") is not None:
+                            target_offer.valor_bruto = float(p_item.get("valor_bruto"))
+                        if p_item.get("valor_liberado") is not None:
+                            target_offer.valor_liberado = float(p_item.get("valor_liberado"))
+                        p_qtd_parc = p_item.get("quantidade_parcelas") if p_item.get("quantidade_parcelas") is not None else p_item.get("prazo")
+                        if p_qtd_parc is not None:
+                            target_offer.parcela = int(p_qtd_parc)
+                        p_val_p = p_item.get("valor_parcela") if p_item.get("valor_parcela") is not None else p_item.get("parcela")
+                        if p_val_p is not None:
+                            target_offer.valor_parcela = float(p_val_p)
+                        if p_item.get("taxa_juros") is not None:
+                            target_offer.taxa_juros = float(p_item.get("taxa_juros"))
+                        target_offer.status = p_norm_status
+                        target_offer.updated_at = now
+                        target_offer.custom_fields = {**(target_offer.custom_fields or {}), "produto_id": prod_obj.produto_id}
+
+            lead.simulation_status = "completed" if any_completed else last_product_status
         else:
-            # Atualização de oferta única ou inserção de nova cotação
-            target_offer: Optional[SimulationOffer] = None
-            offer_attendant_id = data.attendant_id or lead.current_attendant_id
-
-            if not data.create_new:
-                if data.offer_id and lead.offers:
-                    for o in lead.offers:
-                        if str(o.id) == str(data.offer_id):
-                            target_offer = o
-                            break
-
-                if not target_offer and lead.offers:
-                    # Procura a oferta pendente mais recente
-                    for o in lead.offers:
-                        if o.status == "pending":
-                            target_offer = o
-                            break
-                    # Se não houver pendente, usa a mais recente
-                    if not target_offer:
-                        target_offer = lead.offers[0]
-
-            if not target_offer:
-                target_offer = SimulationOffer(
-                    simulation_lead_id=lead.id,
-                    attendant_id=offer_attendant_id,
-                    created_at=now,
-                    updated_at=now
-                )
-                self.db.add(target_offer)
-            elif data.attendant_id:
-                target_offer.attendant_id = data.attendant_id
-
-            cond_id = (
+            # Fluxo legado de produto único na raiz do JSON (só executa se houver dados de produto, limites ou oferta)
+            cond_id_root = (
                 data.id_condicao_financiamento
                 or data.IdCondicaoFinanciamento
                 or data.idCondicaoFinanciamento
                 or data.condicao_financiamento_id
             )
-            if cond_id is not None:
-                target_offer.id_condicao_financiamento = str(cond_id).strip()
+            has_root_product_data = any(v is not None for v in (
+                prod_id, prod_name, data.valor_bruto_maximo, data.margem,
+                data.valor_liberado_maximo, data.prazo_maximo, data.prazo, data.valor_parcela_maximo
+            ))
+            has_root_offer_data = bool(data.offers and isinstance(data.offers, list)) or any(v is not None for v in (
+                data.offer_id, cond_id_root, data.valor_bruto, data.valor_liberado,
+                data.quantidade_parcelas, data.prazo, data.valor_parcela, data.parcela, data.taxa_juros
+            ))
 
-            # Atualizar os campos da oferta
-            if data.valor_bruto is not None:
-                target_offer.valor_bruto = float(data.valor_bruto)
-            if data.valor_liberado is not None:
-                target_offer.valor_liberado = float(data.valor_liberado)
-            if data.quantidade_parcelas is not None:
-                target_offer.parcela = int(data.quantidade_parcelas)
-            elif data.prazo is not None:
-                target_offer.parcela = int(data.prazo)
+            if has_root_product_data or has_root_offer_data:
+                root_prod_id = prod_id or (lead.products[0].produto_id if lead.products else None) or "default"
+                root_product = await self._upsert_product(
+                    lead=lead,
+                    produto_id=str(root_prod_id),
+                    now=now,
+                    nome_produto=str(prod_name).strip() if prod_name is not None else None,
+                    valor_bruto_maximo=float(data.valor_bruto_maximo) if data.valor_bruto_maximo is not None else (float(data.margem) if data.margem is not None else None),
+                    valor_liberado_maximo=float(data.valor_liberado_maximo) if data.valor_liberado_maximo is not None else None,
+                    prazo_maximo=int(data.prazo_maximo) if data.prazo_maximo is not None else (int(data.prazo) if data.prazo is not None else None),
+                    valor_parcela_maximo=float(data.valor_parcela_maximo) if data.valor_parcela_maximo is not None else None,
+                    observacao=notes_val,
+                )
 
-            val_p = data.valor_parcela if data.valor_parcela is not None else data.parcela
-            if val_p is not None:
-                target_offer.valor_parcela = float(val_p)
-            if data.taxa_juros is not None:
-                target_offer.taxa_juros = float(data.taxa_juros)
-            target_offer.status = normalized_status
-            target_offer.updated_at = now
+                # Atualização ou inserção das ofertas no histórico
+                if data.offers and isinstance(data.offers, list):
+                    # Robô enviou múltiplas opções de parcelamento
+                    for item in data.offers:
+                        cond_id_item = (
+                            item.get("id_condicao_financiamento")
+                            or item.get("IdCondicaoFinanciamento")
+                            or item.get("idCondicaoFinanciamento")
+                            or item.get("condicao_financiamento_id")
+                        )
+                        off = SimulationOffer(
+                            simulation_lead_id=lead.id,
+                            simulation_product_id=root_product.id,
+                            attendant_id=lead.current_attendant_id,
+                            id_condicao_financiamento=str(cond_id_item).strip() if cond_id_item is not None else None,
+                            valor_bruto=float(item.get("valor_bruto")) if item.get("valor_bruto") is not None else None,
+                            valor_liberado=float(item.get("valor_liberado")) if item.get("valor_liberado") is not None else None,
+                            parcela=int(item.get("parcela") or item.get("quantidade_parcelas")) if (item.get("parcela") or item.get("quantidade_parcelas")) is not None else None,
+                            valor_parcela=float(item.get("valor_parcela")) if item.get("valor_parcela") is not None else None,
+                            taxa_juros=float(item.get("taxa_juros")) if item.get("taxa_juros") is not None else None,
+                            status=str(item.get("status") or normalized_status).strip().lower(),
+                            custom_fields={**(item.get("custom_fields") or {}), "produto_id": root_product.produto_id},
+                            created_at=now,
+                            updated_at=now
+                        )
+                        self.db.add(off)
+                    lead.simulation_status = normalized_status
+                elif has_root_offer_data:
+                    # Atualização de oferta única ou inserção de nova cotação
+                    target_offer: Optional[SimulationOffer] = None
+                    offer_attendant_id = data.attendant_id or lead.current_attendant_id
 
-            if data.custom_fields:
-                current_cf = target_offer.custom_fields or {}
-                target_offer.custom_fields = {**current_cf, **data.custom_fields}
+                    if not data.create_new:
+                        if data.offer_id and lead.offers:
+                            for o in lead.offers:
+                                if str(o.id) == str(data.offer_id):
+                                    target_offer = o
+                                    break
 
-            # Os limites máximos do lead (prazo, margem, valor_liberado, valor_parcela) permanecem fixos
-            # e nunca são sobrescritos quando ofertas ou valores maiores chegam.
-            lead.simulation_status = normalized_status
+                        if not target_offer and lead.offers:
+                            # Procura a oferta pendente mais recente
+                            for o in lead.offers:
+                                if o.status == "pending":
+                                    target_offer = o
+                                    break
+                            # Se não houver pendente, usa a mais recente
+                            if not target_offer:
+                                target_offer = lead.offers[0]
+
+                    if not target_offer:
+                        target_offer = SimulationOffer(
+                            simulation_lead_id=lead.id,
+                            simulation_product_id=root_product.id,
+                            attendant_id=offer_attendant_id,
+                            created_at=now,
+                            updated_at=now
+                        )
+                        self.db.add(target_offer)
+                    else:
+                        if not target_offer.simulation_product_id:
+                            target_offer.simulation_product_id = root_product.id
+                        if data.attendant_id:
+                            target_offer.attendant_id = data.attendant_id
+
+                    if cond_id_root is not None:
+                        target_offer.id_condicao_financiamento = str(cond_id_root).strip()
+
+                    # Atualizar os campos da oferta
+                    if data.valor_bruto is not None:
+                        target_offer.valor_bruto = float(data.valor_bruto)
+                    if data.valor_liberado is not None:
+                        target_offer.valor_liberado = float(data.valor_liberado)
+                    if data.quantidade_parcelas is not None:
+                        target_offer.parcela = int(data.quantidade_parcelas)
+                    elif data.prazo is not None:
+                        target_offer.parcela = int(data.prazo)
+
+                    val_p = data.valor_parcela if data.valor_parcela is not None else data.parcela
+                    if val_p is not None:
+                        target_offer.valor_parcela = float(val_p)
+                    if data.taxa_juros is not None:
+                        target_offer.taxa_juros = float(data.taxa_juros)
+                    target_offer.status = normalized_status
+                    target_offer.updated_at = now
+
+                    if data.custom_fields:
+                        current_cf = target_offer.custom_fields or {}
+                        target_offer.custom_fields = {**current_cf, **data.custom_fields}
+
+                    lead.simulation_status = normalized_status
+                elif status_val is not None:
+                    lead.simulation_status = normalized_status
+            elif status_val is not None:
+                lead.simulation_status = normalized_status
 
         lead.updated_at = now
         await self.db.commit()
@@ -1554,6 +1823,7 @@ class SimulationService:
                 "simulation_status": lead_reloaded.simulation_status,
                 "total_offers": response.total_offers,
                 "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
                 "current_attendant_id": str(lead_reloaded.current_attendant_id) if lead_reloaded.current_attendant_id else None
             })
         except Exception as e:

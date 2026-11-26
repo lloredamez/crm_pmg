@@ -28,7 +28,6 @@ class SimulationLeadData(Base):
     estado_civil = Column(String(50), nullable=True)
     nome_mae = Column(String(255), nullable=True)
     numero_referencial_ipc = Column(BigInteger, nullable=True)
-    numero_beneficio = Column(String(50), nullable=True)
     valor_renda = Column(Float, nullable=True)
 
     # Endereço

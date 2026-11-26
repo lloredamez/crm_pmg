@@ -10,6 +10,7 @@ from app.models.channel_disposition_sla import ChannelDispositionSla
 from app.models.lead_tabulation import LeadTabulation
 from app.models.bucket_lead import BucketLead
 from app.models.simulation_lead import SimulationLead
+from app.models.simulation_product import SimulationProduct
 from app.models.simulation_offer import SimulationOffer
 from app.models.simulation_offer_history import SimulationOfferHistory
 from app.models.simulation_lead_data import SimulationLeadData
@@ -21,7 +22,7 @@ from app.models.calendar import CalendarConfig, Holiday
 from app.models.lead_event import LeadEvent
 from app.models.user_status_log import UserStatusLog
 
-__all__ = ["Unit", "User", "Lead", "BucketLead", "SimulationLead", "SimulationOffer", "SimulationOfferHistory", "SimulationLeadData", "Bank", "MercantilAgency", "LeadAssignment", "Message", "Channel", "UnitChannel", "unit_channels", "Disposition", "SlaBreach", "ChannelDispositionSla", "LeadTabulation", "Category", "CalendarConfig", "Holiday", "LeadEvent", "UserStatusLog"]
+__all__ = ["Unit", "User", "Lead", "BucketLead", "SimulationLead", "SimulationProduct", "SimulationOffer", "SimulationOfferHistory", "SimulationLeadData", "Bank", "MercantilAgency", "LeadAssignment", "Message", "Channel", "UnitChannel", "unit_channels", "Disposition", "SlaBreach", "ChannelDispositionSla", "LeadTabulation", "Category", "CalendarConfig", "Holiday", "LeadEvent", "UserStatusLog"]
 
 
 

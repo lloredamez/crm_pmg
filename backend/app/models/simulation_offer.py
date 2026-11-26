@@ -15,6 +15,7 @@ class SimulationOffer(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     simulation_lead_id = Column(UUID(as_uuid=True), ForeignKey("simulation_leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    simulation_product_id = Column(UUID(as_uuid=True), ForeignKey("simulation_products.id", ondelete="CASCADE"), nullable=True, index=True)
     attendant_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
     id_condicao_financiamento = Column(String(255), nullable=True, index=True)
@@ -33,6 +34,7 @@ class SimulationOffer(Base):
 
     # Relacionamentos diretos
     lead = relationship("SimulationLead", back_populates="offers")
+    product = relationship("SimulationProduct", back_populates="offers")
     attendant = relationship("User", foreign_keys=[attendant_id])
     history = relationship(
         "SimulationOfferHistory",

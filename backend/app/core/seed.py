@@ -181,13 +181,7 @@ async def apply_database_migrations_and_schema():
                 name VARCHAR(255) NOT NULL DEFAULT 'Aguardando simulação...',
                 phone VARCHAR(50) DEFAULT '',
                 cpf VARCHAR(14),
-                prazo_maximo INTEGER,
-                valor_bruto_maximo DOUBLE PRECISION,
-                valor_liberado_maximo DOUBLE PRECISION,
-                valor_parcela_maximo DOUBLE PRECISION,
                 proposta_prospect_id VARCHAR(255),
-                produto_id VARCHAR(255),
-                nome_produto VARCHAR(255),
                 notes TEXT,
                 custom_fields JSON DEFAULT '{}'::json,
                 simulation_status VARCHAR(50) NOT NULL DEFAULT 'pending',
@@ -208,46 +202,20 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_leads_created_at ON simulation_leads (created_at DESC);"))
         await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS proposta_prospect_id VARCHAR(255);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_leads_proposta_prospect_id ON simulation_leads (proposta_prospect_id);"))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS produto_id VARCHAR(255);"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_leads_produto_id ON simulation_leads (produto_id);"))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS nome_produto VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS notes TEXT;"))
         await conn.execute(text("ALTER TABLE simulation_leads DROP COLUMN IF EXISTS verified_cpf;"))
         await conn.execute(text("ALTER TABLE simulation_leads DROP COLUMN IF EXISTS banco;"))
         await conn.execute(text("ALTER TABLE simulation_leads DROP COLUMN IF EXISTS tabela;"))
 
-        # Renomeação / migração das colunas para representar os valores máximos no banco de dados
-        await conn.execute(text("""
-            DO $$
-            BEGIN
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'simulation_leads' AND column_name = 'margem') THEN
-                    ALTER TABLE simulation_leads RENAME COLUMN margem TO valor_bruto_maximo;
-                END IF;
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'simulation_leads' AND column_name = 'prazo') THEN
-                    ALTER TABLE simulation_leads RENAME COLUMN prazo TO prazo_maximo;
-                END IF;
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'simulation_leads' AND column_name = 'valor_liberado') THEN
-                    ALTER TABLE simulation_leads RENAME COLUMN valor_liberado TO valor_liberado_maximo;
-                END IF;
-                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'simulation_leads' AND column_name = 'valor_parcela') THEN
-                    ALTER TABLE simulation_leads RENAME COLUMN valor_parcela TO valor_parcela_maximo;
-                END IF;
-            END $$;
-        """))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS valor_bruto_maximo DOUBLE PRECISION;"))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS prazo_maximo INTEGER;"))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS valor_liberado_maximo DOUBLE PRECISION;"))
-        await conn.execute(text("ALTER TABLE simulation_leads ADD COLUMN IF NOT EXISTS valor_parcela_maximo DOUBLE PRECISION;"))
-
         # Migrar registros legados de simulações que estavam na tabela leads
         await conn.execute(text("""
             INSERT INTO simulation_leads (
-                id, name, phone, cpf, prazo_maximo, valor_bruto_maximo, valor_liberado_maximo, valor_parcela_maximo,
+                id, name, phone, cpf,
                 notes, custom_fields, simulation_status, status, current_attendant_id,
                 unit_id, webhook_sent_at, created_at, updated_at
             )
             SELECT
-                id, name, phone, cpf, prazo, margem, valor_liberado, valor_parcela,
+                id, name, phone, cpf,
                 notes, custom_fields, COALESCE(simulation_status, 'pending'), status, current_attendant_id,
                 unit_id, webhook_sent_at, created_at, NOW()
             FROM leads
@@ -256,11 +224,37 @@ async def apply_database_migrations_and_schema():
         """))
         await conn.execute(text("DELETE FROM leads WHERE is_simulation = TRUE;"))
 
-        # Tabela e índices para o histórico de propostas/simulações (1:N com simulation_leads)
+        # Tabela e índices para produtos de simulação (1:N com simulation_leads)
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS simulation_products (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                simulation_lead_id UUID NOT NULL REFERENCES simulation_leads(id) ON DELETE CASCADE,
+                produto_id VARCHAR(255) NOT NULL,
+                nome_produto VARCHAR(255),
+                prazo_maximo INTEGER,
+                valor_bruto_maximo DOUBLE PRECISION,
+                valor_liberado_maximo DOUBLE PRECISION,
+                valor_parcela_maximo DOUBLE PRECISION,
+                numero_beneficio VARCHAR(50),
+                especie_beneficio VARCHAR(50),
+                observacao TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW(),
+                CONSTRAINT uq_simulation_products_lead_produto UNIQUE (simulation_lead_id, produto_id)
+            );
+        """))
+        await conn.execute(text("ALTER TABLE simulation_products ADD COLUMN IF NOT EXISTS numero_beneficio VARCHAR(50);"))
+        await conn.execute(text("ALTER TABLE simulation_products ADD COLUMN IF NOT EXISTS especie_beneficio VARCHAR(50);"))
+        await conn.execute(text("ALTER TABLE simulation_products ADD COLUMN IF NOT EXISTS observacao TEXT;"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_products_lead ON simulation_products (simulation_lead_id);"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_products_produto_id ON simulation_products (produto_id);"))
+
+        # Tabela e índices para o histórico de propostas/simulações (1:N com simulation_leads / simulation_products)
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS simulation_offers (
                 id UUID PRIMARY KEY,
                 simulation_lead_id UUID NOT NULL REFERENCES simulation_leads(id) ON DELETE CASCADE,
+                simulation_product_id UUID REFERENCES simulation_products(id) ON DELETE CASCADE,
                 attendant_id UUID REFERENCES users(id) ON DELETE SET NULL,
                 valor_bruto DOUBLE PRECISION,
                 valor_liberado DOUBLE PRECISION,
@@ -273,13 +267,77 @@ async def apply_database_migrations_and_schema():
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             );
         """))
+        await conn.execute(text("ALTER TABLE simulation_offers ADD COLUMN IF NOT EXISTS simulation_product_id UUID REFERENCES simulation_products(id) ON DELETE CASCADE;"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_lead ON simulation_offers (simulation_lead_id);"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_product ON simulation_offers (simulation_product_id);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_lead_created ON simulation_offers (simulation_lead_id, created_at DESC);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_attendant ON simulation_offers (attendant_id);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_status ON simulation_offers (status);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_simulation_offers_created_at ON simulation_offers (created_at DESC);"))
         await conn.execute(text("ALTER TABLE simulation_offers DROP COLUMN IF EXISTS banco;"))
         await conn.execute(text("ALTER TABLE simulation_offers DROP COLUMN IF EXISTS tabela;"))
+
+        # Migrar leads legados que possuem produto_id ou limites diretamente em simulation_leads para simulation_products
+        # e remover as colunas duplicadas de simulation_leads
+        await conn.execute(text("""
+            DO $$
+            BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'simulation_leads' AND column_name = 'produto_id') THEN
+                    INSERT INTO simulation_products (
+                        id, simulation_lead_id, produto_id, nome_produto,
+                        prazo_maximo, valor_bruto_maximo, valor_liberado_maximo, valor_parcela_maximo,
+                        created_at, updated_at
+                    )
+                    SELECT
+                        gen_random_uuid(),
+                        id,
+                        COALESCE(NULLIF(TRIM(produto_id), ''), 'default'),
+                        nome_produto,
+                        prazo_maximo,
+                        valor_bruto_maximo,
+                        valor_liberado_maximo,
+                        valor_parcela_maximo,
+                        created_at,
+                        NOW()
+                    FROM simulation_leads
+                    WHERE (
+                        produto_id IS NOT NULL
+                        OR nome_produto IS NOT NULL
+                        OR prazo_maximo IS NOT NULL
+                        OR valor_bruto_maximo IS NOT NULL
+                        OR valor_liberado_maximo IS NOT NULL
+                        OR valor_parcela_maximo IS NOT NULL
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM simulation_products WHERE simulation_products.simulation_lead_id = simulation_leads.id
+                    )
+                    ON CONFLICT (simulation_lead_id, produto_id) DO NOTHING;
+
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS prazo_maximo;
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS valor_bruto_maximo;
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS valor_liberado_maximo;
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS valor_parcela_maximo;
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS produto_id;
+                    ALTER TABLE simulation_leads DROP COLUMN IF EXISTS nome_produto;
+                END IF;
+            END $$;
+        """))
+
+        # Vincular cotações legadas sem simulation_product_id ao primeiro produto do respectivo lead
+        await conn.execute(text("""
+            UPDATE simulation_offers so
+            SET simulation_product_id = (
+                SELECT sp.id
+                FROM simulation_products sp
+                WHERE sp.simulation_lead_id = so.simulation_lead_id
+                ORDER BY sp.created_at ASC
+                LIMIT 1
+            )
+            WHERE so.simulation_product_id IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM simulation_products sp WHERE sp.simulation_lead_id = so.simulation_lead_id
+              );
+        """))
 
         # Tabela e índices para dados cadastrais do cliente da simulação (1:1 com simulation_leads)
         await conn.execute(text("""
@@ -334,7 +392,6 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta VARCHAR(30);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS conta_digito VARCHAR(10);"))
         await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS agencia_mercantil VARCHAR(100);"))
-        await conn.execute(text("ALTER TABLE simulation_lead_data ADD COLUMN IF NOT EXISTS numero_beneficio VARCHAR(50);"))
 
         # Tabela e índices para agências do Banco Mercantil
         await conn.execute(text("""
@@ -353,19 +410,20 @@ async def apply_database_migrations_and_schema():
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mercantil_agencies_numero ON mercantil_agencies (numero_agencia);"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_mercantil_agencies_nome ON mercantil_agencies (nome_agencia);"))
 
-        # Migrar dados legados de simulações existentes em simulation_leads para simulation_offers
+        # Migrar dados legados de simulações existentes em simulation_products/simulation_leads para simulation_offers
         await conn.execute(text("""
             INSERT INTO simulation_offers (
-                id, simulation_lead_id, attendant_id, valor_liberado, parcela, valor_parcela,
+                id, simulation_lead_id, simulation_product_id, attendant_id, valor_liberado, parcela, valor_parcela,
                 status, custom_fields, created_at, updated_at
             )
             SELECT
-                gen_random_uuid(), id, current_attendant_id, valor_liberado_maximo, prazo_maximo, valor_parcela_maximo,
-                COALESCE(simulation_status, 'pending'), COALESCE(custom_fields, '{}'::json), created_at, NOW()
-            FROM simulation_leads
-            WHERE (valor_liberado_maximo IS NOT NULL OR prazo_maximo IS NOT NULL OR simulation_status = 'completed')
+                gen_random_uuid(), sl.id, sp.id, sl.current_attendant_id, sp.valor_liberado_maximo, sp.prazo_maximo, sp.valor_parcela_maximo,
+                COALESCE(sl.simulation_status, 'pending'), COALESCE(sl.custom_fields, '{}'::json), sl.created_at, NOW()
+            FROM simulation_leads sl
+            JOIN simulation_products sp ON sp.simulation_lead_id = sl.id
+            WHERE (sp.valor_liberado_maximo IS NOT NULL OR sp.prazo_maximo IS NOT NULL OR sl.simulation_status = 'completed')
               AND NOT EXISTS (
-                  SELECT 1 FROM simulation_offers WHERE simulation_offers.simulation_lead_id = simulation_leads.id
+                  SELECT 1 FROM simulation_offers WHERE simulation_offers.simulation_lead_id = sl.id
               );
         """))
 
