@@ -25,7 +25,6 @@ export interface SimulationLeadData {
   estado_civil?: string | null;
   nome_mae?: string | null;
   numero_referencial_ipc?: number | null;
-  numero_beneficio?: string | null;
   valor_renda?: number | null;
   cep?: string | null;
   tipo_logradouro?: string | null;
@@ -84,6 +83,8 @@ export interface SimulationOfferHistory {
 export interface SimulationOffer {
   id: string;
   simulation_lead_id: string;
+  simulation_product_id?: string | null;
+  produto_id?: string | null;
   attendant_id?: string | null;
   attendant_name?: string | null;
   id_condicao_financiamento?: string | null;
@@ -98,6 +99,24 @@ export interface SimulationOffer {
   created_at: string;
   updated_at?: string | null;
   history?: SimulationOfferHistory[];
+}
+
+export interface SimulationProduct {
+  id: string;
+  simulation_lead_id: string;
+  produto_id: string;
+  nome_produto?: string | null;
+  prazo_maximo?: number | null;
+  valor_bruto_maximo?: number | null;
+  valor_liberado_maximo?: number | null;
+  valor_parcela_maximo?: number | null;
+  numero_beneficio?: string | null;
+  especie_beneficio?: string | null;
+  observacao?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  offers: SimulationOffer[];
+  total_offers: number;
 }
 
 export interface Simulation {
@@ -133,6 +152,7 @@ export interface Simulation {
   custom_fields?: Record<string, any> | null;
   offers?: SimulationOffer[];
   total_offers?: number;
+  products?: SimulationProduct[];
   cadastral_data?: SimulationLeadData | null;
 }
 

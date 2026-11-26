@@ -41,7 +41,7 @@ import {
   fetchBanks,
   fetchMercantilAgencies,
 } from '@/features/simulations/api';
-import { Simulation, SimulationOffer, SimulationOfferHistory, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
+import { Simulation, SimulationProduct, SimulationOffer, SimulationOfferHistory, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
 import { useSocket } from '@/features/socket/socket-provider';
 import { useAuth } from '@/features/auth/auth-provider';
 
@@ -201,6 +201,7 @@ export const SimulationsManagement: React.FC = () => {
   // Modal State (Nova Cotação por Lead existente)
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
   const [selectedLeadForQuote, setSelectedLeadForQuote] = useState<Simulation | null>(null);
+  const [selectedProductForQuote, setSelectedProductForQuote] = useState<SimulationProduct | null>(null);
   const [quoteType, setQuoteType] = useState<'valor_emprestimo' | 'valor_parcela'>('valor_emprestimo');
   const [quoteValueInput, setQuoteValueInput] = useState('');
   const [quoteNotesInput, setQuoteNotesInput] = useState('');
@@ -229,7 +230,15 @@ export const SimulationsManagement: React.FC = () => {
     }
   }, [actionFeedback]);
 
-  const handleReprocessOffer = async (leadId: string, offerId: string) => {
+  const handleReprocessOffer = async (leadId: string, offerId: string, valorBruto?: number | null) => {
+    if (valorBruto === null || valorBruto === undefined || Number(valorBruto) <= 0 || isNaN(Number(valorBruto))) {
+      setActionFeedback({
+        type: 'error',
+        message: 'O reprocessamento está desabilitado: o Valor Bruto desta cotação é zero ou nulo.',
+      });
+      return;
+    }
+
     try {
       setReprocessingOfferId(offerId);
       setActionFeedback(null);
@@ -377,7 +386,6 @@ export const SimulationsManagement: React.FC = () => {
     nome_mae: '',
     valor_renda: '',
     numero_referencial_ipc: '',
-    numero_beneficio: '',
     tipo_documento: '',
     numero_documento: '',
     orgao_emissor: '',
@@ -422,7 +430,6 @@ export const SimulationsManagement: React.FC = () => {
       nome_mae: c?.nome_mae || '',
       valor_renda: c?.valor_renda !== undefined && c?.valor_renda !== null ? String(c.valor_renda) : '',
       numero_referencial_ipc: c?.numero_referencial_ipc !== undefined && c?.numero_referencial_ipc !== null ? String(c.numero_referencial_ipc) : '',
-      numero_beneficio: c?.numero_beneficio || '',
       tipo_documento: c?.tipo_documento || '',
       numero_documento: c?.numero_documento || '',
       orgao_emissor: c?.orgao_emissor || '',
@@ -562,7 +569,8 @@ export const SimulationsManagement: React.FC = () => {
       await requestSimulationQuote(selectedLeadForQuote.id, {
         tipo_simulacao: quoteType,
         valor_simulado: numericValue,
-        produto_id: selectedLeadForQuote.produto_id ?? selectedLeadForQuote.ProdutoId ?? undefined,
+        simulation_product_id: selectedProductForQuote?.id ?? undefined,
+        produto_id: selectedProductForQuote?.produto_id ?? selectedLeadForQuote.produto_id ?? selectedLeadForQuote.ProdutoId ?? undefined,
         notes: quoteNotesInput.trim() || undefined,
       });
 
@@ -572,6 +580,7 @@ export const SimulationsManagement: React.FC = () => {
       setTimeout(() => {
         setIsQuoteModalOpen(false);
         setSelectedLeadForQuote(null);
+        setSelectedProductForQuote(null);
         setQuoteValueInput('');
         setQuoteNotesInput('');
         setQuoteFormSuccess(null);
@@ -663,7 +672,6 @@ export const SimulationsManagement: React.FC = () => {
         nome_mae: cadForm.nome_mae.trim() || null,
         valor_renda: cadForm.valor_renda ? parseFloat(cadForm.valor_renda) : null,
         numero_referencial_ipc: cadForm.numero_referencial_ipc ? parseInt(cadForm.numero_referencial_ipc, 10) : null,
-        numero_beneficio: cadForm.numero_beneficio.trim() || null,
         tipo_documento: cadForm.tipo_documento.trim() || null,
         numero_documento: cadForm.numero_documento.trim() || null,
         orgao_emissor: cadForm.orgao_emissor.trim() || null,
@@ -706,6 +714,207 @@ export const SimulationsManagement: React.FC = () => {
   const items = data?.items || [];
   const total = data?.total || 0;
   const pages = data?.pages || 1;
+
+  const renderOffersTable = (
+    sim: Simulation,
+    offersList: SimulationOffer[],
+    emptyMessage = 'Nenhuma cotação detalhada registrada ainda.'
+  ) => {
+    if (!offersList || offersList.length === 0) {
+      return (
+        <div className="py-6 text-center text-slate-400 text-xs">
+          {emptyMessage}
+        </div>
+      );
+    }
+
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+              <th className="py-2.5 px-3.5">Data / Hora</th>
+              <th className="py-2.5 px-3.5">Atendente</th>
+              <th className="py-2.5 px-3.5">Valor Bruto</th>
+              <th className="py-2.5 px-3.5">Valor Liberado</th>
+              <th className="py-2.5 px-3.5">Parcelas</th>
+              <th className="py-2.5 px-3.5">Valor Parcela</th>
+              <th className="py-2.5 px-3.5">Taxa de Juros</th>
+              <th className="py-2.5 px-3.5 text-center">Status</th>
+              <th className="py-2.5 px-3.5 text-center">Ações</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
+            {offersList.map((offer: SimulationOffer) => (
+              <tr
+                key={offer.id}
+                className="hover:bg-slate-50/80 transition-colors"
+              >
+                {/* Data / Hora */}
+                <td className="py-2.5 px-3.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                  <div className="font-semibold text-slate-700">
+                    {formatDate(offer.updated_at || offer.created_at)}
+                  </div>
+                  {offer.updated_at && offer.updated_at !== offer.created_at && (
+                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">
+                      Criado: {formatDate(offer.created_at)}
+                    </div>
+                  )}
+                </td>
+
+                {/* Atendente */}
+                <td className="py-2.5 px-3.5 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                    <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                    {offer.attendant_name || (offer.attendant_id === user?.id ? 'Você' : (offer.attendant_id || '-'))}
+                  </span>
+                  {offer.history && offer.history.some((h) => h.action === 'reprocessed') && (
+                    <div className="text-[10px] text-indigo-600 font-semibold mt-0.5 flex items-center gap-1">
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      <span>
+                        Reprocessado por{' '}
+                        {offer.history.find((h) => h.action === 'reprocessed')?.user_name || 'Consultor'}
+                      </span>
+                    </div>
+                  )}
+                </td>
+
+                {/* Valor Bruto */}
+                <td className="py-2.5 px-3.5 font-semibold text-slate-800 whitespace-nowrap">
+                  {formatCurrency(offer.valor_bruto)}
+                </td>
+
+                {/* Valor Liberado */}
+                <td className="py-2.5 px-3.5 font-bold text-emerald-600 whitespace-nowrap">
+                  {formatCurrency(offer.valor_liberado)}
+                </td>
+
+                {/* Parcelas */}
+                <td className="py-2.5 px-3.5 whitespace-nowrap">
+                  {offer.parcela || offer.quantidade_parcelas ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-800 text-[11px]">
+                      {offer.parcela || offer.quantidade_parcelas}x
+                    </span>
+                  ) : (
+                    <span className="text-slate-300 font-normal">-</span>
+                  )}
+                </td>
+
+                {/* Valor Parcela */}
+                <td className="py-2.5 px-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                  {formatCurrency(offer.valor_parcela)}
+                </td>
+
+                {/* Taxa de Juros */}
+                <td className="py-2.5 px-3.5 font-mono text-slate-600 whitespace-nowrap">
+                  {formatTaxa(offer.taxa_juros)}
+                </td>
+
+                {/* Status */}
+                <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
+                  {renderOfferStatusBadge(offer.status)}
+                </td>
+
+                {/* Ações */}
+                <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
+                  <div className="inline-flex items-center gap-1.5 justify-center">
+                    {/* Digitar Proposta no Webhook */}
+                    {(() => {
+                      const isExpired = isOfferExpiredForTyping(offer, nowTime);
+                      const isErrorStatus = isOfferErrorStatus(offer.status);
+                      const isPendingStatus = isOfferPendingStatus(offer.status);
+                      const isTypingDisabled = isExpired || isErrorStatus || isPendingStatus;
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isTypingDisabled) {
+                              handleTypeOffer(sim.id, offer);
+                            }
+                          }}
+                          disabled={isTypingDisabled || typingOfferId === offer.id}
+                          className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-all ${isTypingDisabled
+                            ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed opacity-40'
+                            : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border-slate-200/80 hover:border-emerald-300 cursor-pointer group/type shadow-xs'
+                            }`}
+                          title={
+                            isErrorStatus
+                              ? 'Digitação desabilitada: esta cotação está com status de erro/recusado'
+                              : isPendingStatus
+                                ? 'Digitação desabilitada: esta cotação ainda está pendente'
+                                : isExpired
+                                  ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
+                                  : 'Digitar proposta: envia todos os dados do cliente'
+                          }
+                        >
+                          <Send
+                            className={`w-3.5 h-3.5 ${typingOfferId === offer.id
+                              ? 'animate-pulse text-emerald-600'
+                              : !isTypingDisabled
+                                ? 'group-hover/type:translate-x-0.5 group-hover/type:-translate-y-0.5 transition-transform'
+                                : ''
+                              }`}
+                          />
+                        </button>
+                      );
+                    })()}
+
+                    {(() => {
+                      const isValorBrutoZeroOrNull =
+                        offer.valor_bruto === null ||
+                        offer.valor_bruto === undefined ||
+                        Number(offer.valor_bruto) <= 0 ||
+                        isNaN(Number(offer.valor_bruto));
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isValorBrutoZeroOrNull) {
+                              handleReprocessOffer(sim.id, offer.id, offer.valor_bruto);
+                            }
+                          }}
+                          disabled={isValorBrutoZeroOrNull || reprocessingOfferId === offer.id}
+                          className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-40 disabled:bg-slate-50 disabled:text-slate-300 disabled:cursor-not-allowed group/btn"
+                          title={
+                            isValorBrutoZeroOrNull
+                              ? 'Reprocessamento desabilitado: o Valor Bruto desta cotação é zero ou nulo'
+                              : 'Reprocessar cotação'
+                          }
+                        >
+                          <RotateCcw
+                            className={`w-3.5 h-3.5 ${reprocessingOfferId === offer.id
+                              ? 'animate-spin text-indigo-600'
+                              : !isValorBrutoZeroOrNull
+                                ? 'group-hover/btn:-rotate-180 transition-transform duration-300'
+                                : ''
+                              }`}
+                          />
+                        </button>
+                      );
+                    })()}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenOfferHistory(sim, offer);
+                      }}
+                      className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 border border-slate-200/80 transition-all cursor-pointer group/hist"
+                      title="Ver histórico de quem criou e quem reprocessou"
+                    >
+                      <History className="w-3.5 h-3.5 transition-transform group-hover/hist:rotate-[-20deg]" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
 
   const renderOfferStatusBadge = (status?: string | null) => {
     const st = (status || 'pending').toLowerCase();
@@ -897,6 +1106,13 @@ export const SimulationsManagement: React.FC = () => {
                     valorBrutoMax === undefined ||
                     Number(valorBrutoMax) <= 0 ||
                     isNaN(Number(valorBrutoMax));
+                  const valorLiberadoMax = sim.valor_liberado_maximo ?? sim.valor_liberado;
+                  const isValorLiberadoZeroOrNull =
+                    valorLiberadoMax === null ||
+                    valorLiberadoMax === undefined ||
+                    Number(valorLiberadoMax) <= 0 ||
+                    isNaN(Number(valorLiberadoMax));
+                  const isQuoteBlocked = isValorBrutoZeroOrNull || isValorLiberadoZeroOrNull;
 
                   return (
                     <React.Fragment key={sim.id}>
@@ -1005,38 +1221,48 @@ export const SimulationsManagement: React.FC = () => {
                                   <div>
                                     <h4 className="text-xs font-bold text-slate-900">
                                       Simulações para este CPF ({offersCount})
+                                      {sim.products && sim.products.length > 0 && (
+                                        <span className="ml-2 text-[11px] font-semibold text-indigo-600">
+                                          • {sim.products.length} {sim.products.length === 1 ? 'produto' : 'produtos'}
+                                        </span>
+                                      )}
                                     </h4>
                                   </div>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={isValorBrutoZeroOrNull}
-                                  title={
-                                    isValorBrutoZeroOrNull
-                                      ? 'Não é possível solicitar cotação: Valor Bruto Máximo é nulo ou zero'
-                                      : 'Solicitar nova cotação personalizada'
-                                  }
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (isValorBrutoZeroOrNull) return;
-                                    setSelectedLeadForQuote(sim);
-                                    setQuoteType('valor_emprestimo');
-                                    setQuoteValueInput('');
-                                    setQuoteNotesInput('');
-                                    setQuoteFormError(null);
-                                    setQuoteFormSuccess(null);
-                                    setIsQuoteModalOpen(true);
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span>Nova Cotação</span>
-                                </button>
+                                {(!sim.products || sim.products.length === 0) && (
+                                  <button
+                                    type="button"
+                                    disabled={isQuoteBlocked}
+                                    title={
+                                      isValorLiberadoZeroOrNull
+                                        ? 'Não é possível solicitar cotação: Valor Máx. Liberado é nulo ou zero'
+                                        : isValorBrutoZeroOrNull
+                                          ? 'Não é possível solicitar cotação: Valor Bruto Máximo é nulo ou zero'
+                                          : 'Solicitar nova cotação personalizada'
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (isQuoteBlocked) return;
+                                      setSelectedLeadForQuote(sim);
+                                      setSelectedProductForQuote(null);
+                                      setQuoteType('valor_emprestimo');
+                                      setQuoteValueInput('');
+                                      setQuoteNotesInput('');
+                                      setQuoteFormError(null);
+                                      setQuoteFormSuccess(null);
+                                      setIsQuoteModalOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200/60 rounded-xl transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Nova Cotação</span>
+                                  </button>
+                                )}
                               </div>
 
-                              {/* Limites Máximos do Cliente (Produto, Valor Bruto Máximo, Valor Liberado Máximo, Prazo Máximo, Parcela Máxima) */}
-                              {(sim.valor_bruto_maximo !== undefined && sim.valor_bruto_maximo !== null ||
+                              {/* Fallback de Limites Máximos quando não há lista de produtos */}
+                              {(!sim.products || sim.products.length === 0) && (sim.valor_bruto_maximo !== undefined && sim.valor_bruto_maximo !== null ||
                                 sim.margem !== undefined && sim.margem !== null ||
                                 sim.valor_liberado_maximo !== undefined && sim.valor_liberado_maximo !== null ||
                                 sim.valor_liberado !== undefined && sim.valor_liberado !== null ||
@@ -1150,12 +1376,6 @@ export const SimulationsManagement: React.FC = () => {
                                         <div className="text-[11px] text-slate-600">
                                           <span className="text-slate-400">Nº Ref. IPC:</span>{' '}
                                           <span className="font-mono">{sim.cadastral_data.numero_referencial_ipc}</span>
-                                        </div>
-                                      )}
-                                      {sim.cadastral_data.numero_beneficio && (
-                                        <div className="text-[11px] text-slate-600">
-                                          <span className="text-slate-400">Nº Benefício:</span>{' '}
-                                          <span className="font-mono">{sim.cadastral_data.numero_beneficio}</span>
                                         </div>
                                       )}
                                     </div>
@@ -1307,178 +1527,130 @@ export const SimulationsManagement: React.FC = () => {
                                 </div>
                               )}
 
-                              {(!sim.offers || sim.offers.length === 0) ? (
-                                <div className="py-8 text-center text-slate-400 text-xs">
-                                  Nenhuma cotação detalhada registrada ainda para este cliente.
+                              {sim.products && sim.products.length > 0 ? (
+                                <div className="space-y-4">
+                                  {sim.products.map((product) => {
+                                    const prodBrutoMax = product.valor_bruto_maximo;
+                                    const isProdBrutoInvalid =
+                                      prodBrutoMax === null ||
+                                      prodBrutoMax === undefined ||
+                                      Number(prodBrutoMax) <= 0 ||
+                                      isNaN(Number(prodBrutoMax));
+                                    const prodLiberadoMax = product.valor_liberado_maximo;
+                                    const isProdLiberadoInvalid =
+                                      prodLiberadoMax === null ||
+                                      prodLiberadoMax === undefined ||
+                                      Number(prodLiberadoMax) <= 0 ||
+                                      isNaN(Number(prodLiberadoMax));
+                                    const isProdQuoteBlocked = isProdBrutoInvalid || isProdLiberadoInvalid;
+
+                                    return (
+                                      <div
+                                        key={product.id}
+                                        className="rounded-xl border border-slate-200/90 bg-slate-50/40 overflow-hidden"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-100/70 border-b border-slate-200/80">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-bold">
+                                              {product.nome_produto || `Produto ${product.produto_id}`}
+                                            </span>
+                                            <span className="text-[10px] font-mono text-slate-500">
+                                              ID: {product.produto_id}
+                                            </span>
+                                            {product.numero_beneficio && (
+                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-700">
+                                                NB: {product.numero_beneficio}
+                                              </span>
+                                            )}
+                                            {product.especie_beneficio && (
+                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-mono font-semibold text-slate-700">
+                                                Espécie: {product.especie_beneficio}
+                                              </span>
+                                            )}
+                                            <span className="text-[11px] font-semibold text-slate-500">
+                                              • {product.offers.length} {product.offers.length === 1 ? 'cotação' : 'cotações'}
+                                            </span>
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            disabled={isProdQuoteBlocked}
+                                            title={
+                                              isProdLiberadoInvalid
+                                                ? 'Não é possível solicitar cotação: Valor Máx. Liberado deste produto é nulo ou zero'
+                                                : isProdBrutoInvalid
+                                                  ? 'Não é possível solicitar cotação: Valor Bruto Máximo deste produto é nulo ou zero'
+                                                  : `Solicitar nova cotação para ${product.nome_produto || product.produto_id}`
+                                            }
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (isProdQuoteBlocked) return;
+                                              setSelectedLeadForQuote(sim);
+                                              setSelectedProductForQuote(product);
+                                              setQuoteType('valor_emprestimo');
+                                              setQuoteValueInput('');
+                                              setQuoteNotesInput('');
+                                              setQuoteFormError(null);
+                                              setQuoteFormSuccess(null);
+                                              setIsQuoteModalOpen(true);
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-white hover:bg-brand-50 border border-brand-200/80 rounded-lg transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
+                                          >
+                                            <Plus className="w-3 h-3" />
+                                            <span>Nova Cotação</span>
+                                          </button>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 bg-white border-b border-slate-100 text-xs">
+                                          <div>
+                                            <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Bruto Máx.</span>
+                                            <span className="font-bold text-slate-900">
+                                              {product.valor_bruto_maximo !== undefined && product.valor_bruto_maximo !== null
+                                                ? formatCurrency(product.valor_bruto_maximo)
+                                                : '-'}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Valor Máx. Liberado</span>
+                                            <span className="font-bold text-emerald-600">
+                                              {formatCurrency(product.valor_liberado_maximo)}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Prazo Máximo</span>
+                                            <span className="font-bold text-slate-800">
+                                              {product.prazo_maximo ? `${product.prazo_maximo}x` : '-'}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <span className="text-[10px] text-slate-400 font-semibold block uppercase tracking-wider">Parcela Máxima</span>
+                                            <span className="font-bold text-slate-900">
+                                              {formatCurrency(product.valor_parcela_maximo)}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        {renderOffersTable(sim, product.offers, 'Nenhuma cotação registrada ainda para este produto.')}
+
+                                        {product.observacao && product.observacao.trim() && (
+                                          <div className="px-3.5 py-2.5 bg-amber-50/70 border-t border-amber-200/60 text-xs flex items-start gap-2">
+                                            <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                                            <div>
+                                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
+                                                Observação
+                                              </span>
+                                              <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">
+                                                {product.observacao}
+                                              </p>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               ) : (
-                                <div className="overflow-x-auto">
-                                  <table className="w-full text-left border-collapse text-xs">
-                                    <thead>
-                                      <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 text-[10px] font-bold uppercase tracking-wider">
-                                        <th className="py-2.5 px-3.5">Data / Hora</th>
-                                        <th className="py-2.5 px-3.5">Atendente</th>
-                                        <th className="py-2.5 px-3.5">Valor Bruto</th>
-                                        <th className="py-2.5 px-3.5">Valor Liberado</th>
-                                        <th className="py-2.5 px-3.5">Parcelas</th>
-                                        <th className="py-2.5 px-3.5">Valor Parcela</th>
-                                        <th className="py-2.5 px-3.5">Taxa de Juros</th>
-                                        <th className="py-2.5 px-3.5 text-center">Status</th>
-                                        <th className="py-2.5 px-3.5 text-center">Ações</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
-                                      {sim.offers.map((offer: SimulationOffer) => (
-                                        <tr
-                                          key={offer.id}
-                                          className="hover:bg-slate-50/80 transition-colors"
-                                        >
-                                          {/* Data / Hora */}
-                                          <td className="py-2.5 px-3.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                                            <div className="font-semibold text-slate-700">
-                                              {formatDate(offer.updated_at || offer.created_at)}
-                                            </div>
-                                            {offer.updated_at && offer.updated_at !== offer.created_at && (
-                                              <div className="text-[10px] text-slate-400 font-sans mt-0.5">
-                                                Criado: {formatDate(offer.created_at)}
-                                              </div>
-                                            )}
-                                          </td>
-
-                                          {/* Atendente */}
-                                          <td className="py-2.5 px-3.5 whitespace-nowrap">
-                                            <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                                              <UserCheck className="w-3.5 h-3.5 text-slate-400" />
-                                              {offer.attendant_name || (offer.attendant_id === user?.id ? 'Você' : (offer.attendant_id || '-'))}
-                                            </span>
-                                            {offer.history && offer.history.some((h) => h.action === 'reprocessed') && (
-                                              <div className="text-[10px] text-indigo-600 font-semibold mt-0.5 flex items-center gap-1">
-                                                <RotateCcw className="w-2.5 h-2.5" />
-                                                <span>
-                                                  Reprocessado por{' '}
-                                                  {offer.history.find((h) => h.action === 'reprocessed')?.user_name || 'Consultor'}
-                                                </span>
-                                              </div>
-                                            )}
-                                          </td>
-
-                                          {/* Valor Bruto */}
-                                          <td className="py-2.5 px-3.5 font-semibold text-slate-800 whitespace-nowrap">
-                                            {formatCurrency(offer.valor_bruto)}
-                                          </td>
-
-                                          {/* Valor Liberado */}
-                                          <td className="py-2.5 px-3.5 font-bold text-emerald-600 whitespace-nowrap">
-                                            {formatCurrency(offer.valor_liberado)}
-                                          </td>
-
-                                          {/* Parcelas */}
-                                          <td className="py-2.5 px-3.5 whitespace-nowrap">
-                                            {offer.parcela || offer.quantidade_parcelas ? (
-                                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 font-bold text-slate-800 text-[11px]">
-                                                {offer.parcela || offer.quantidade_parcelas}x
-                                              </span>
-                                            ) : (
-                                              <span className="text-slate-300 font-normal">-</span>
-                                            )}
-                                          </td>
-
-                                          {/* Valor Parcela */}
-                                          <td className="py-2.5 px-3.5 font-semibold text-slate-900 whitespace-nowrap">
-                                            {formatCurrency(offer.valor_parcela)}
-                                          </td>
-
-                                          {/* Taxa de Juros */}
-                                          <td className="py-2.5 px-3.5 font-mono text-slate-600 whitespace-nowrap">
-                                            {formatTaxa(offer.taxa_juros)}
-                                          </td>
-
-                                          {/* Status */}
-                                          <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
-                                            {renderOfferStatusBadge(offer.status)}
-                                          </td>
-
-                                          {/* Ações */}
-                                          <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
-                                            <div className="inline-flex items-center gap-1.5 justify-center">
-                                              {/* Digitar Proposta no Webhook */}
-                                              {(() => {
-                                                const isExpired = isOfferExpiredForTyping(offer, nowTime);
-                                                const isErrorStatus = isOfferErrorStatus(offer.status);
-                                                const isPendingStatus = isOfferPendingStatus(offer.status);
-                                                const isTypingDisabled = isExpired || isErrorStatus || isPendingStatus;
-                                                return (
-                                                  <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      if (!isTypingDisabled) {
-                                                        handleTypeOffer(sim.id, offer);
-                                                      }
-                                                    }}
-                                                    disabled={isTypingDisabled || typingOfferId === offer.id}
-                                                    className={`inline-flex items-center justify-center p-1.5 rounded-lg border transition-all ${isTypingDisabled
-                                                      ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed opacity-40'
-                                                      : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border-slate-200/80 hover:border-emerald-300 cursor-pointer group/type shadow-xs'
-                                                      }`}
-                                                    title={
-                                                      isErrorStatus
-                                                        ? 'Digitação desabilitada: esta cotação está com status de erro/recusado'
-                                                        : isPendingStatus
-                                                          ? 'Digitação desabilitada: esta cotação ainda está pendente'
-                                                          : isExpired
-                                                            ? 'Digitação desabilitada: última atualização da oferta ocorreu há mais de 5 minutos'
-                                                            : 'Digitar proposta: envia todos os dados do cliente'
-                                                    }
-                                                  >
-                                                    <Send
-                                                      className={`w-3.5 h-3.5 ${typingOfferId === offer.id
-                                                        ? 'animate-pulse text-emerald-600'
-                                                        : !isTypingDisabled
-                                                          ? 'group-hover/type:translate-x-0.5 group-hover/type:-translate-y-0.5 transition-transform'
-                                                          : ''
-                                                        }`}
-                                                    />
-                                                  </button>
-                                                );
-                                              })()}
-
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  handleReprocessOffer(sim.id, offer.id);
-                                                }}
-                                                disabled={reprocessingOfferId === offer.id}
-                                                className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 border border-slate-200/80 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group/btn"
-                                                title="Reprocessar cotação"
-                                              >
-                                                <RotateCcw
-                                                  className={`w-3.5 h-3.5 ${reprocessingOfferId === offer.id
-                                                    ? 'animate-spin text-indigo-600'
-                                                    : 'group-hover/btn:-rotate-180 transition-transform duration-300'
-                                                    }`}
-                                                />
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  handleOpenOfferHistory(sim, offer);
-                                                }}
-                                                className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 border border-slate-200/80 transition-all cursor-pointer group/hist"
-                                                title="Ver histórico"
-                                              >
-                                                <History className="w-3.5 h-3.5 transition-transform group-hover/hist:rotate-[-20deg]" />
-                                              </button>
-                                            </div>
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
+                                renderOffersTable(sim, sim.offers || [], 'Nenhuma cotação detalhada registrada ainda para este cliente.')
                               )}
                             </div>
                           </td>
@@ -1696,24 +1868,41 @@ export const SimulationsManagement: React.FC = () => {
                 </div>
               </div>
 
-              {(selectedLeadForQuote.nome_produto || selectedLeadForQuote.NomeProduto || selectedLeadForQuote.produto_id || selectedLeadForQuote.ProdutoId) && (
-                <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Produto</span>
-                    <span className="font-bold text-brand-700">
-                      {selectedLeadForQuote.nome_produto || selectedLeadForQuote.NomeProduto || `ID: ${selectedLeadForQuote.produto_id || selectedLeadForQuote.ProdutoId}`}
-                    </span>
+              {(() => {
+                const quoteProdName =
+                  selectedProductForQuote?.nome_produto ||
+                  selectedProductForQuote?.produto_id ||
+                  selectedLeadForQuote.nome_produto ||
+                  selectedLeadForQuote.NomeProduto ||
+                  (selectedLeadForQuote.produto_id || selectedLeadForQuote.ProdutoId
+                    ? `ID: ${selectedLeadForQuote.produto_id || selectedLeadForQuote.ProdutoId}`
+                    : null);
+                const quoteMaxLiberado =
+                  selectedProductForQuote?.valor_liberado_maximo ??
+                  selectedLeadForQuote.valor_liberado_maximo ??
+                  selectedLeadForQuote.valor_liberado;
+
+                if (!quoteProdName && !quoteMaxLiberado) return null;
+
+                return (
+                  <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
+                    {quoteProdName && (
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Produto</span>
+                        <span className="font-bold text-brand-700">{quoteProdName}</span>
+                      </div>
+                    )}
+                    {quoteMaxLiberado !== undefined && quoteMaxLiberado !== null && (
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Máx. Liberado</span>
+                        <span className="font-bold text-emerald-600">
+                          {formatCurrency(quoteMaxLiberado)}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  {(selectedLeadForQuote.valor_liberado_maximo || selectedLeadForQuote.valor_liberado) && (
-                    <div className="text-right">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Máx. Liberado</span>
-                      <span className="font-bold text-emerald-600">
-                        {formatCurrency(selectedLeadForQuote.valor_liberado_maximo ?? selectedLeadForQuote.valor_liberado)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
+                );
+              })()}
             </div>
 
             <form onSubmit={handleSubmitQuote} className="mt-4 space-y-4">
@@ -2030,18 +2219,6 @@ export const SimulationsManagement: React.FC = () => {
                         placeholder="Ex: 17195116"
                         value={cadForm.numero_referencial_ipc}
                         onChange={(e) => setCadForm({ ...cadForm, numero_referencial_ipc: e.target.value })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Número Benefício
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: 1234567890"
-                        value={cadForm.numero_beneficio}
-                        onChange={(e) => setCadForm({ ...cadForm, numero_beneficio: e.target.value })}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                       />
                     </div>

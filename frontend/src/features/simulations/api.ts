@@ -70,6 +70,7 @@ export async function createSimulation(
 export interface SimulationQuoteParams {
   tipo_simulacao: 'valor_parcela' | 'valor_emprestimo';
   valor_simulado: number;
+  simulation_product_id?: string | null;
   produto_id?: string | null;
   notes?: string;
 }
