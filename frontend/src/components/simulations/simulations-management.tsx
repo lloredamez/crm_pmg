@@ -29,6 +29,7 @@ import {
   Landmark,
   Send,
   Loader2,
+  ListChecks,
 } from 'lucide-react';
 import {
   fetchSimulations,
@@ -41,7 +42,7 @@ import {
   fetchBanks,
   fetchMercantilAgencies,
 } from '@/features/simulations/api';
-import { Simulation, SimulationProduct, SimulationOffer, SimulationOfferHistory, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
+import { Simulation, SimulationProduct, SimulationOffer, SimulationOfferHistory, SimulationProposalStage, SimulationPaginationResponse, Bank, MercantilAgency } from '@/features/leads/types';
 import { useSocket } from '@/features/socket/socket-provider';
 import { useAuth } from '@/features/auth/auth-provider';
 
@@ -176,6 +177,7 @@ export const SimulationsManagement: React.FC = () => {
 
   // Controle de linhas expandidas para exibir o histórico de simulações do lead
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+  const [expandedTabs, setExpandedTabs] = useState<Record<string, 'simulacoes' | 'etapas'>>({});
 
   const toggleRow = (id: string) => {
     setExpandedRows((prev) => {
@@ -322,6 +324,12 @@ export const SimulationsManagement: React.FC = () => {
         type: 'success',
         message: 'Todos os dados do cliente e da proposta foram enviados para digitação com sucesso!',
       });
+      setExpandedRows((prev) => {
+        const next = new Set(prev);
+        next.add(leadId);
+        return next;
+      });
+      setExpandedTabs((prev) => ({ ...prev, [leadId]: 'etapas' }));
       queryClient.invalidateQueries({ queryKey: ['simulations'] });
     } catch (err: any) {
       setActionFeedback({
@@ -1015,6 +1023,156 @@ export const SimulationsManagement: React.FC = () => {
     );
   };
 
+  const getStageVisuals = (statusRaw?: string | null) => {
+    const st = (statusRaw || 'in_progress').toLowerCase().trim();
+    if (['completed', 'concluido', 'concluído', 'aprovado', 'aprovada', 'paga', 'pago', 'averbada', 'averbado', 'finalizado', 'finalizada', 'sucesso'].includes(st)) {
+      return {
+        dotClass: 'bg-emerald-500 border-emerald-200 text-white shadow-emerald-500/25',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70',
+        label: 'Concluído',
+        icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+      };
+    }
+    if (isOfferErrorStatus(st)) {
+      return {
+        dotClass: 'bg-rose-500 border-rose-200 text-white shadow-rose-500/25',
+        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/70',
+        label: 'Erro / Recusado',
+        icon: <AlertCircle className="w-3.5 h-3.5" />,
+      };
+    }
+    if (['pending', 'pendente', 'aguardando'].includes(st)) {
+      return {
+        dotClass: 'bg-amber-500 border-amber-200 text-white shadow-amber-500/25',
+        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/70',
+        label: 'Aguardando',
+        icon: <Clock className="w-3.5 h-3.5" />,
+      };
+    }
+    return {
+      dotClass: 'bg-indigo-600 border-indigo-200 text-white shadow-indigo-500/25',
+      badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/70',
+      label: 'Em Andamento',
+      icon: <Loader2 className="w-3.5 h-3.5 animate-spin" />,
+    };
+  };
+
+  const renderProposalStages = (sim: Simulation) => {
+    const stages: SimulationProposalStage[] = sim.proposal_stages || [];
+
+    if (stages.length === 0) {
+      return (
+        <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60">
+          <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto mb-3">
+            <ListChecks className="w-5 h-5" />
+          </div>
+          <h5 className="text-xs font-bold text-slate-800 mb-1">
+            Nenhuma etapa registrada ainda
+          </h5>
+          <p className="text-[11px] text-slate-500 max-w-md mx-auto leading-relaxed">
+            Após clicar em <strong className="text-slate-700">Digitar proposta</strong> em uma cotação, as atualizações e etapas enviadas pelo webhook aparecerão aqui em tempo real.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+              <ListChecks className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900">
+                Etapas da Proposta ({stages.length})
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                Acompanhamento em tempo real das atualizações enviadas após a digitação
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-[13px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+          {stages.map((stage, idx) => {
+            const visuals = getStageVisuals(stage.status);
+            const isLast = idx === stages.length - 1;
+            const extraFields = stage.custom_fields
+              ? Object.entries(stage.custom_fields).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+              : [];
+
+            return (
+              <div key={stage.id} className="relative">
+                <span
+                  className={`absolute -left-6 top-1 w-7 h-7 rounded-full border-4 flex items-center justify-center shadow-sm ${visuals.dotClass}`}
+                >
+                  {visuals.icon}
+                </span>
+
+                <div
+                  className={`rounded-2xl border p-3.5 transition-all ${isLast
+                    ? 'bg-white border-indigo-200/80 shadow-sm'
+                    : 'bg-slate-50/70 border-slate-200/70'
+                    }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-slate-900">
+                        {stage.title}
+                      </span>
+                      {stage.proposal_number && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-[10px] font-bold border border-slate-200/80">
+                          Proposta #{stage.proposal_number}
+                        </span>
+                      )}
+                      {stage.stage_code && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50/80 text-indigo-700 font-mono text-[10px] font-semibold">
+                          {stage.stage_code}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${visuals.badgeClass}`}>
+                        {visuals.label}
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {formatDate(stage.created_at)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {stage.description && (
+                    <p className="mt-1.5 text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                      {stage.description}
+                    </p>
+                  )}
+
+                  {extraFields.length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex flex-wrap gap-1.5">
+                      {extraFields.map(([k, v]) => (
+                        <span
+                          key={k}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100/90 text-[10px] text-slate-600 border border-slate-200/70"
+                        >
+                          <span className="font-semibold text-slate-500">{k}:</span>
+                          <span className="font-mono text-slate-800">
+                            {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in-50 duration-200">
       {/* Banner / Header do Módulo */}
@@ -1255,11 +1413,60 @@ export const SimulationsManagement: React.FC = () => {
                         </td>
                       </tr>
 
-                      {/* Sub-tabela Expandida com o Histórico de Simulações */}
-                      {isExpanded && (
+                      {/* Sub-tabela Expandida com Abas: Simulações e Etapas da Proposta */}
+                      {isExpanded && (() => {
+                        const activeExpandedTab = expandedTabs[sim.id] || 'simulacoes';
+                        const stagesCount = sim.proposal_stages?.length || 0;
+                        return (
                         <tr className="bg-slate-50/70 border-y border-slate-200/80 animate-in fade-in-50 duration-150">
                           <td colSpan={8} className="p-4 sm:p-6">
                             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-4">
+                              {/* Abas Internas do Cliente */}
+                              <div className="inline-flex p-1 bg-slate-100/90 rounded-xl gap-1 border border-slate-200/60">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedTabs((prev) => ({ ...prev, [sim.id]: 'simulacoes' }));
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${activeExpandedTab === 'simulacoes'
+                                    ? 'bg-white text-indigo-700 shadow-xs'
+                                    : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                  <Calculator className="w-3.5 h-3.5" />
+                                  <span>Simulações ({offersCount})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedTabs((prev) => ({ ...prev, [sim.id]: 'etapas' }));
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${activeExpandedTab === 'etapas'
+                                    ? 'bg-white text-indigo-700 shadow-xs'
+                                    : 'text-slate-500 hover:text-slate-800'
+                                    }`}
+                                >
+                                  <ListChecks className="w-3.5 h-3.5" />
+                                  <span>Etapas da Proposta</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${stagesCount > 0
+                                      ? activeExpandedTab === 'etapas'
+                                        ? 'bg-indigo-100 text-indigo-700'
+                                        : 'bg-indigo-600 text-white'
+                                      : 'bg-slate-200 text-slate-600'
+                                      }`}
+                                  >
+                                    {stagesCount}
+                                  </span>
+                                </button>
+                              </div>
+
+                              {activeExpandedTab === 'etapas' ? (
+                                renderProposalStages(sim)
+                              ) : (
+                                <>
                               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                                 <div className="flex items-center gap-2">
                                   <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
@@ -1699,10 +1906,13 @@ export const SimulationsManagement: React.FC = () => {
                               ) : (
                                 renderOffersTable(sim, sim.offers || [], 'Nenhuma cotação detalhada registrada ainda para este cliente.')
                               )}
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
-                      )}
+                        );
+                      })()}
                     </React.Fragment>
                   );
                 })

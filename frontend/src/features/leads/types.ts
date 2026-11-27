@@ -69,6 +69,20 @@ export interface MercantilAgency {
   is_active: boolean;
 }
 
+export interface SimulationProposalStage {
+  id: string;
+  simulation_lead_id: string;
+  simulation_offer_id?: string | null;
+  stage_code?: string | null;
+  title: string;
+  status: string;
+  description?: string | null;
+  proposal_number?: string | null;
+  custom_fields?: Record<string, any> | null;
+  created_at: string;
+  updated_at?: string | null;
+}
+
 export interface SimulationOfferHistory {
   id: string;
   simulation_offer_id: string;
@@ -154,6 +168,7 @@ export interface Simulation {
   total_offers?: number;
   products?: SimulationProduct[];
   cadastral_data?: SimulationLeadData | null;
+  proposal_stages?: SimulationProposalStage[];
 }
 
 export interface SimulationPaginationResponse {
