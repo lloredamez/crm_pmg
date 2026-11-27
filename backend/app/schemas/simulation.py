@@ -214,6 +214,47 @@ class SimulationUpdate(BaseModel):
     contato: Optional[Dict[str, Any]] = None
     documento: Optional[Dict[str, Any]] = None
 
+class SimulationProposalStageCreate(BaseModel):
+    offer_id: Optional[UUID] = Field(None, description="ID da cotação/oferta associada (opcional)")
+    simulation_offer_id: Optional[UUID] = Field(None, description="Alias para offer_id")
+    stage_code: Optional[str] = Field(None, description="Código identificador da etapa (ex: formalizacao, analise, paga)")
+    code: Optional[str] = Field(None, description="Alias para stage_code")
+    etapa_codigo: Optional[str] = Field(None, description="Alias para stage_code")
+    title: Optional[str] = Field(None, description="Título da etapa exibido na timeline")
+    etapa: Optional[str] = Field(None, description="Alias para title")
+    titulo: Optional[str] = Field(None, description="Alias para title")
+    stage: Optional[str] = Field(None, description="Alias para title")
+    nome: Optional[str] = Field(None, description="Alias para title")
+    status: Optional[str] = Field("in_progress", description="Status da etapa (pending, in_progress, completed, error, rejected)")
+    description: Optional[str] = Field(None, description="Descrição ou mensagem detalhada da etapa")
+    descricao: Optional[str] = Field(None, description="Alias para description")
+    mensagem: Optional[str] = Field(None, description="Alias para description")
+    message: Optional[str] = Field(None, description="Alias para description")
+    observacao: Optional[str] = Field(None, description="Alias para description")
+    proposal_number: Optional[str] = Field(None, description="Número da proposta/contrato retornado pelo banco")
+    numero_proposta: Optional[str] = Field(None, description="Alias para proposal_number")
+    proposta_id: Optional[str] = Field(None, description="Alias para proposal_number")
+    custom_fields: Optional[Dict[str, Any]] = Field(default=None, description="Metadados adicionais da etapa")
+    timestamp: Optional[datetime] = Field(None, description="Data/hora do evento (opcional)")
+
+
+class SimulationProposalStageResponse(BaseModel):
+    id: UUID
+    simulation_lead_id: UUID
+    simulation_offer_id: Optional[UUID] = None
+    stage_code: Optional[str] = None
+    title: str
+    status: str
+    description: Optional[str] = None
+    proposal_number: Optional[str] = None
+    custom_fields: Optional[Dict[str, Any]] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
 class SimulationProductResponse(BaseModel):
     id: UUID
     simulation_lead_id: UUID
@@ -269,6 +310,7 @@ class SimulationResponse(BaseModel):
     total_offers: int = 0
     products: List[SimulationProductResponse] = []
     cadastral_data: Optional[SimulationLeadDataResponse] = None
+    proposal_stages: List[SimulationProposalStageResponse] = []
 
     class Config:
         from_attributes = True

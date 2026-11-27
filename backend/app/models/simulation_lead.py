@@ -61,3 +61,9 @@ class SimulationLead(Base):
         uselist=False,
         cascade="all, delete-orphan"
     )
+    proposal_stages = relationship(
+        "SimulationProposalStage",
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        order_by="asc(SimulationProposalStage.created_at)"
+    )

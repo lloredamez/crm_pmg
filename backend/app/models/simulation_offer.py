@@ -43,6 +43,11 @@ class SimulationOffer(Base):
         order_by="desc(SimulationOfferHistory.created_at)",
         lazy="selectin"
     )
+    stages = relationship(
+        "SimulationProposalStage",
+        back_populates="offer",
+        order_by="asc(SimulationProposalStage.created_at)"
+    )
 
     @property
     def quantidade_parcelas(self) -> Optional[int]:

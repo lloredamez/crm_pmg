@@ -16,7 +16,8 @@ from app.schemas.simulation import (
     SimulationUpdate,
     SimulationResponse,
     SimulationPaginationResponse,
-    SimulationOfferHistoryResponse
+    SimulationOfferHistoryResponse,
+    SimulationProposalStageCreate
 )
 from app.features.simulations.service import SimulationService
 
@@ -210,6 +211,40 @@ async def update_simulation_cadastral_data(
     except Exception as e:
         logger.error(f"Erro ao salvar dados cadastrais da simulação: {e}", exc_info=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Erro interno ao salvar dados cadastrais.")
+
+@router.post("/{id}/proposal-stages", response_model=SimulationResponse, summary="Registra uma nova etapa/atualização da proposta digitada")
+@router.post("/{id}/proposal-stages/", response_model=SimulationResponse, include_in_schema=False)
+async def add_simulation_proposal_stage(
+    id: UUID,
+    data: SimulationProposalStageCreate,
+    request: Request,
+    token: Optional[str] = Query(None),
+    api_key: Optional[str] = Query(None),
+    x_webhook_secret: Optional[str] = Header(None, alias="X-Webhook-Secret"),
+    x_api_key: Optional[str] = Header(None, alias="X-Api-Key"),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db)
+):
+    """Endpoint de webhook externo para enviar atualizações de etapas após a digitação da proposta."""
+    _check_webhook_secret(
+        request=request,
+        token=token,
+        api_key=api_key,
+        x_webhook_secret=x_webhook_secret,
+        x_api_key=x_api_key,
+        authorization=authorization
+    )
+    service = SimulationService(db)
+    try:
+        return await service.add_proposal_stage(lead_id=id, data=data)
+    except LookupError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        logger.error(f"Erro ao registrar etapa da proposta do lead {id}: {e}", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Erro interno ao registrar etapa da proposta.")
+
 
 @router.patch("/{id}", response_model=SimulationResponse)
 @router.post("/{id}", response_model=SimulationResponse)

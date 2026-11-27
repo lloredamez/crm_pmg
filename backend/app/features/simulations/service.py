@@ -15,6 +15,7 @@ from app.models.simulation_lead import SimulationLead
 from app.models.simulation_product import SimulationProduct
 from app.models.simulation_offer import SimulationOffer
 from app.models.simulation_offer_history import SimulationOfferHistory
+from app.models.simulation_proposal_stage import SimulationProposalStage
 from app.models.simulation_lead_data import SimulationLeadData
 from app.models.user import User
 from app.schemas.simulation import (
@@ -25,6 +26,8 @@ from app.schemas.simulation import (
     SimulationProductResponse,
     SimulationOfferResponse,
     SimulationOfferHistoryResponse,
+    SimulationProposalStageCreate,
+    SimulationProposalStageResponse,
     SimulationLeadDataResponse,
     SimulationLeadDataUpdate
 )
@@ -237,6 +240,22 @@ class SimulationService:
             total_offers=len(offers_list),
             products=products_list,
             cadastral_data=cadastral_resp,
+            proposal_stages=[
+                SimulationProposalStageResponse(
+                    id=st.id,
+                    simulation_lead_id=st.simulation_lead_id,
+                    simulation_offer_id=st.simulation_offer_id,
+                    stage_code=st.stage_code,
+                    title=st.title,
+                    status=st.status,
+                    description=st.description,
+                    proposal_number=st.proposal_number,
+                    custom_fields=st.custom_fields,
+                    created_at=st.created_at,
+                    updated_at=st.updated_at,
+                )
+                for st in (getattr(lead, "proposal_stages", None) or [])
+            ],
         )
 
     async def _upsert_product(
@@ -326,7 +345,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(or_(SimulationLead.cpf == clean_cpf, SimulationLead.cpf == formatted_cpf))
         )
@@ -402,7 +422,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead.id)
         )
@@ -445,7 +466,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead_id)
         )
@@ -515,7 +537,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead_id)
         )
@@ -678,7 +701,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead_id)
         )
@@ -822,7 +846,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead_id)
         )
@@ -988,7 +1013,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
             .where(SimulationLead.id == lead_id)
         )
@@ -1125,6 +1151,25 @@ class SimulationService:
         )
         self.db.add(type_history)
 
+        # Registra etapa inicial da proposta digitada na timeline
+        initial_stage = SimulationProposalStage(
+            simulation_lead_id=lead.id,
+            simulation_offer_id=target_offer.id,
+            stage_code="typed",
+            title="Proposta Enviada para Digitação",
+            status="completed",
+            description=f"Proposta enviada para digitação por {current_user.name}.",
+            custom_fields={
+                "offer_id": str(target_offer.id),
+                "valor_liberado": target_offer.valor_liberado,
+                "parcela": target_offer.parcela,
+                "valor_parcela": target_offer.valor_parcela,
+            },
+            created_at=now,
+            updated_at=now,
+        )
+        self.db.add(initial_stage)
+
         # Disparo do Webhook externo
         webhook_url = _get_simulation_webhook_url()
         if webhook_url:
@@ -1175,6 +1220,99 @@ class SimulationService:
 
         return response
 
+    async def add_proposal_stage(
+        self,
+        lead_id: UUID,
+        data: SimulationProposalStageCreate
+    ) -> SimulationResponse:
+        """
+        Registra uma nova etapa/atualização de proposta recebida via webhook externo
+        após a digitação da proposta.
+        """
+        query = (
+            select(SimulationLead)
+            .options(
+                selectinload(SimulationLead.current_attendant),
+                selectinload(SimulationLead.unit),
+                selectinload(SimulationLead.cadastral_data),
+                selectinload(SimulationLead.products),
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
+            )
+            .where(SimulationLead.id == lead_id)
+        )
+        result = await self.db.execute(query)
+        lead = result.scalars().first()
+        if not lead:
+            raise LookupError("Lead de simulação não encontrado.")
+
+        offer_id = data.offer_id or data.simulation_offer_id
+        if offer_id is not None and lead.offers:
+            if not any(str(o.id) == str(offer_id) for o in lead.offers):
+                raise LookupError("Cotação informada não pertence a este lead de simulação.")
+
+        title = (
+            data.title
+            or data.etapa
+            or data.titulo
+            or data.stage
+            or data.nome
+            or "Atualização da Proposta"
+        )
+        stage_code = data.stage_code or data.code or data.etapa_codigo
+        description = (
+            data.description
+            or data.descricao
+            or data.mensagem
+            or data.message
+            or data.observacao
+        )
+        proposal_number = data.proposal_number or data.numero_proposta or data.proposta_id
+        stage_status = (data.status or "in_progress").strip().lower()
+        event_time = data.timestamp or datetime.now(timezone.utc)
+        if event_time.tzinfo is None:
+            event_time = event_time.replace(tzinfo=timezone.utc)
+
+        stage = SimulationProposalStage(
+            simulation_lead_id=lead.id,
+            simulation_offer_id=offer_id,
+            stage_code=str(stage_code).strip() if stage_code else None,
+            title=str(title).strip(),
+            status=stage_status,
+            description=str(description).strip() if description else None,
+            proposal_number=str(proposal_number).strip() if proposal_number else None,
+            custom_fields=data.custom_fields or {},
+            created_at=event_time,
+            updated_at=datetime.now(timezone.utc),
+        )
+        self.db.add(stage)
+        lead.updated_at = datetime.now(timezone.utc)
+        await self.db.commit()
+
+        res_reloaded = await self.db.execute(query)
+        lead_loaded = res_reloaded.scalar_one()
+        response = self._to_response(lead_loaded)
+
+        try:
+            from app.core.socket_manager import sio
+            await sio.emit("simulation:updated", {
+                "id": str(lead_loaded.id),
+                "name": lead_loaded.name,
+                "cpf": lead_loaded.cpf,
+                "phone": lead_loaded.phone,
+                "notes": lead_loaded.notes,
+                "simulation_status": lead_loaded.simulation_status,
+                "total_offers": response.total_offers,
+                "offers": [o.model_dump(mode="json") for o in response.offers],
+                "products": [p.model_dump(mode="json") for p in response.products],
+                "proposal_stages": [s.model_dump(mode="json") for s in response.proposal_stages],
+                "current_attendant_id": str(lead_loaded.current_attendant_id) if lead_loaded.current_attendant_id else None
+            })
+        except Exception as e:
+            logger.warning(f"Falha ao emitir socket simulation:updated em add_proposal_stage: {e}")
+
+        return response
+
     async def get_offer_history(
         self,
         lead_id: UUID,
@@ -1219,7 +1357,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
         )
 
@@ -1294,7 +1433,8 @@ class SimulationService:
                 selectinload(SimulationLead.unit),
                 selectinload(SimulationLead.cadastral_data),
                 selectinload(SimulationLead.products),
-                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant)
+                selectinload(SimulationLead.offers).selectinload(SimulationOffer.attendant),
+                selectinload(SimulationLead.proposal_stages)
             )
         )
 
