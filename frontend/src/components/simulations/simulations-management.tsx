@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calculator,
@@ -378,6 +378,47 @@ export const SimulationsManagement: React.FC = () => {
   });
   const mercantilAgencies = mercantilAgenciesData || [];
 
+  const [agencyUfFilter, setAgencyUfFilter] = useState('');
+  const [agencyCitySearch, setAgencyCitySearch] = useState('');
+
+  const mercantilUfs = useMemo(() => {
+    const ufs = new Set<string>();
+    mercantilAgencies.forEach((ag) => {
+      if (ag.uf?.trim()) {
+        ufs.add(ag.uf.trim().toUpperCase());
+      }
+    });
+    return Array.from(ufs).sort((a, b) => a.localeCompare(b));
+  }, [mercantilAgencies]);
+
+  const filteredMercantilAgencies = useMemo(() => {
+    const normalize = (val?: string | null) =>
+      (val || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+    const searchNormalized = normalize(agencyCitySearch);
+
+    return mercantilAgencies.filter((ag) => {
+      if (agencyUfFilter && (ag.uf || '').trim().toUpperCase() !== agencyUfFilter) {
+        return false;
+      }
+      if (searchNormalized) {
+        const cidade = normalize(ag.cidade);
+        const nome = normalize(ag.nome_agencia);
+        const numero = normalize(ag.numero_agencia);
+        return (
+          cidade.includes(searchNormalized) ||
+          nome.includes(searchNormalized) ||
+          numero.includes(searchNormalized)
+        );
+      }
+      return true;
+    });
+  }, [mercantilAgencies, agencyUfFilter, agencyCitySearch]);
+
   // Estado dos campos do formulário cadastral
   const [cadForm, setCadForm] = useState({
     data_nascimento: '',
@@ -423,6 +464,12 @@ export const SimulationsManagement: React.FC = () => {
     setIsFetchingCep(false);
 
     const c = sim.cadastral_data;
+    const matchedAgency = c?.agencia_mercantil
+      ? mercantilAgencies.find((ag) => ag.numero_agencia === c.agencia_mercantil)
+      : undefined;
+    setAgencyUfFilter(matchedAgency?.uf ? matchedAgency.uf.trim().toUpperCase() : '');
+    setAgencyCitySearch('');
+
     setCadForm({
       data_nascimento: c?.data_nascimento ? c.data_nascimento.split('T')[0] : '',
       sexo: c?.sexo || '',
@@ -2561,26 +2608,96 @@ export const SimulationsManagement: React.FC = () => {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
+                  <div className="space-y-2.5">
+                    <label className="block text-[11px] font-bold text-slate-700 flex items-center justify-between">
                       <span>Agência Mercantil</span>
                       <span className="text-[10px] font-normal text-slate-400">
-                        {mercantilAgencies.length} agências disponíveis
+                        {filteredMercantilAgencies.length} de {mercantilAgencies.length} agências
                       </span>
                     </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <select
+                          aria-label="Filtrar agência por UF"
+                          value={agencyUfFilter}
+                          onChange={(e) => {
+                            setAgencyUfFilter(e.target.value);
+                            setAgencyCitySearch('');
+                          }}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium cursor-pointer"
+                        >
+                          <option value="">Todas as UFs</option>
+                          {mercantilUfs.map((uf) => (
+                            <option key={uf} value={uf}>
+                              {uf}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2 relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          aria-label="Pesquisar agência por cidade"
+                          placeholder={
+                            agencyUfFilter
+                              ? `Pesquisar cidade em ${agencyUfFilter}...`
+                              : 'Pesquisar por cidade, nome ou número...'
+                          }
+                          value={agencyCitySearch}
+                          onChange={(e) => setAgencyCitySearch(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-8 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+                        />
+                        {agencyCitySearch && (
+                          <button
+                            type="button"
+                            onClick={() => setAgencyCitySearch('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            title="Limpar pesquisa"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
                     <select
                       value={cadForm.agencia_mercantil}
                       onChange={(e) => setCadForm({ ...cadForm, agencia_mercantil: e.target.value })}
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium cursor-pointer"
                     >
-                      <option value="">Selecione uma agência mercantil...</option>
-                      {mercantilAgencies.map((ag) => (
+                      <option value="">
+                        {filteredMercantilAgencies.length === 0
+                          ? 'Nenhuma agência encontrada para o filtro...'
+                          : 'Selecione uma agência mercantil...'}
+                      </option>
+                      {filteredMercantilAgencies.map((ag) => (
                         <option key={ag.id} value={ag.numero_agencia}>
                           {ag.numero_agencia} - {ag.nome_agencia}
                           {ag.cidade && ag.uf ? ` (${ag.cidade}/${ag.uf})` : ''}
                         </option>
                       ))}
                     </select>
+
+                    {cadForm.agencia_mercantil && (() => {
+                      const selectedAg = mercantilAgencies.find(
+                        (ag) => ag.numero_agencia === cadForm.agencia_mercantil
+                      );
+                      if (!selectedAg) return null;
+                      return (
+                        <div className="p-2.5 bg-indigo-50/70 border border-indigo-200/60 rounded-xl text-xs flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                            <span className="text-[11px] text-indigo-800 font-semibold truncate">
+                              Agência: <strong className="font-mono">{selectedAg.numero_agencia}</strong> • {selectedAg.nome_agencia}
+                              {selectedAg.cidade && selectedAg.uf ? ` (${selectedAg.cidade}/${selectedAg.uf})` : ''}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
                 );
