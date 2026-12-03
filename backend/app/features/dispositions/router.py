@@ -83,7 +83,7 @@ async def tabulate_lead(
     if current_user.role in ["manager", "supervisor"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Gerentes e supervisores não podem tabular leads")
     service = DispositionService(db)
-    lead = await service.tabulate_lead(lead_id, tabulate_in)
+    lead = await service.tabulate_lead(lead_id, tabulate_in, current_user=current_user)
     if not lead:
         raise HTTPException(status_code=404, detail="Lead ou tabulação não encontrada")
     return lead

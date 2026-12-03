@@ -1,6 +1,6 @@
 from uuid import UUID
 from datetime import datetime, timezone, timedelta
-from typing import List, Optional
+from typing import List, Optional, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, func, or_
 from sqlalchemy.orm import selectinload
@@ -112,7 +112,7 @@ class DispositionService:
         await self.db.commit()
         return True
 
-    async def tabulate_lead(self, lead_id: UUID, tabulate_in: LeadTabulateRequest) -> Optional[Lead]:
+    async def tabulate_lead(self, lead_id: UUID, tabulate_in: LeadTabulateRequest, current_user: Optional[Any] = None) -> Optional[Lead]:
         disposition = await self.get_disposition_by_id(tabulate_in.disposition_id)
         if not disposition:
             return None
@@ -129,19 +129,22 @@ class DispositionService:
         if not lead:
             return None
 
-        # Impedir retabulação se o lead já estiver no final do fluxo (Venda ou Perda)
-        if lead.status in ["converted", "lost"]:
-            raise HTTPException(
-                status_code=400,
-                detail="Este lead já atingiu o final do fluxo (Venda ou Perda) e não pode mais ser tabulado."
-            )
-        if lead.disposition and lead.disposition.category:
-            current_cat = lead.disposition.category.lower()
-            if any(term in current_cat for term in ["venda", "perda", "sucesso", "fechado", "sem interesse"]):
+        is_admin = bool(current_user and getattr(current_user, "role", None) == "admin")
+
+        # Impedir retabulação se o lead já estiver no final do fluxo (Venda ou Perda), exceto para admin
+        if not is_admin:
+            if lead.status in ["converted", "lost"]:
                 raise HTTPException(
                     status_code=400,
                     detail="Este lead já atingiu o final do fluxo (Venda ou Perda) e não pode mais ser tabulado."
                 )
+            if lead.disposition and lead.disposition.category:
+                current_cat = lead.disposition.category.lower()
+                if any(term in current_cat for term in ["venda", "perda", "sucesso", "fechado", "sem interesse"]):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Este lead já atingiu o final do fluxo (Venda ou Perda) e não pode mais ser tabulado."
+                    )
 
         now = datetime.now(timezone.utc)
 
@@ -203,13 +206,13 @@ class DispositionService:
         lead.disposition_id = disposition.id
         lead.dispositioned_at = now
 
-        # Update status based on category if applicable
+        # Update status based on category if applicable (sem nunca remover o atendente atual)
         if is_won:
             lead.status = "converted"
         elif "perda" in cat_lower or "sem interesse" in cat_lower:
             lead.status = "lost"
-        elif lead.status == "new":
-            lead.status = "assigned"
+        elif lead.status in ["new", "converted", "lost"]:
+            lead.status = "assigned" if lead.current_attendant_id else "new"
 
         # Calculate disposition_timeout_at (check custom channel SLA first, then fallback to disposition timeout)
         effective_timeout = None
