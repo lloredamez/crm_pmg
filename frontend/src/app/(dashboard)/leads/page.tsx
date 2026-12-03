@@ -63,6 +63,11 @@ export default function LeadsDashboardPage() {
   });
   const [dashboardUnitFilter, setDashboardUnitFilter] = useState('all');
   const [dashboardChannelFilter, setDashboardChannelFilter] = useState('all');
+  const [leadDateRange, setLeadDateRange] = useState<DateRangeValue>({
+    startDate: null,
+    endDate: null,
+    presetLabel: 'Todo o período',
+  });
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -171,7 +176,7 @@ export default function LeadsDashboardPage() {
     : undefined;
 
   const { data: leadsData, refetch: refetchLeads } = useQuery({
-    queryKey: ['leads', page, statusFilter, searchQuery, activeAttendantId, bancoFilter, tabelaFilter, dispositionFilter, effectiveChannelFilter, unitFilter, activeTab],
+    queryKey: ['leads', page, statusFilter, searchQuery, activeAttendantId, bancoFilter, tabelaFilter, dispositionFilter, effectiveChannelFilter, unitFilter, leadDateRange.startDate, leadDateRange.endDate, activeTab],
     queryFn: () =>
       fetchLeads({
         page,
@@ -184,6 +189,8 @@ export default function LeadsDashboardPage() {
         tabela: activeTab === 'overview' ? undefined : tabelaFilter,
         disposition: activeTab === 'overview' ? undefined : dispositionFilter,
         channel: activeTab === 'overview' ? undefined : effectiveChannelFilter,
+        start_date: activeTab === 'overview' ? undefined : leadDateRange.startDate,
+        end_date: activeTab === 'overview' ? undefined : leadDateRange.endDate,
       }),
     enabled: !!user && (activeTab === 'overview' || !!effectiveChannelFilter),
     refetchInterval: 5000, // Automatic real-time polling fallback
@@ -550,6 +557,11 @@ export default function LeadsDashboardPage() {
                 unitFilter={unitFilter}
                 onUnitFilterChange={(u) => {
                   setUnitFilter(u);
+                  setPage(1);
+                }}
+                dateRange={leadDateRange}
+                onDateRangeChange={(range) => {
+                  setLeadDateRange(range);
                   setPage(1);
                 }}
                 attendantFilter={selectedAttendantFilter}

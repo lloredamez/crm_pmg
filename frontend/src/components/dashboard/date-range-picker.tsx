@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export interface DateRangeValue {
@@ -52,6 +53,34 @@ function addDays(d: Date, days: number): Date {
 export const DateRangePicker: React.FC<DateRangePickerProps> = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number }>({
+    top: 0,
+    left: 0,
+  });
+
+  const updatePopoverPosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const popoverWidth = window.innerWidth >= 640 ? 490 : 320;
+    const popoverHeight = 360;
+    const margin = 8;
+
+    let left = rect.right - popoverWidth;
+    if (left < margin) {
+      left = Math.max(margin, rect.left);
+    }
+    if (left + popoverWidth > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - popoverWidth - margin);
+    }
+
+    let top = rect.bottom + margin;
+    if (top + popoverHeight > window.innerHeight - margin && rect.top - popoverHeight - margin > margin) {
+      top = rect.top - popoverHeight - margin;
+    }
+
+    setPopoverCoords({ top, left });
+  }, []);
 
   const now = useMemo(() => new Date(), []);
   const [viewYear, setViewYear] = useState(now.getFullYear());
@@ -68,15 +97,25 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({ value, onChang
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inTrigger = containerRef.current && containerRef.current.contains(target);
+      const inPopover = popoverRef.current && popoverRef.current.contains(target);
+      if (!inTrigger && !inPopover) {
         setOpen(false);
       }
     };
     if (open) {
+      updatePopoverPosition();
       document.addEventListener('mousedown', handleClickOutside);
+      window.addEventListener('resize', updatePopoverPosition);
+      window.addEventListener('scroll', updatePopoverPosition, true);
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('resize', updatePopoverPosition);
+      window.removeEventListener('scroll', updatePopoverPosition, true);
+    };
+  }, [open, updatePopoverPosition]);
 
   const calendarDays = useMemo(() => {
     const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
@@ -261,8 +300,14 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({ value, onChang
         )}
       </button>
 
-      {open && (
-        <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl p-4 w-[320px] sm:w-[490px] flex flex-col sm:flex-row gap-4">
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: popoverCoords.top, left: popoverCoords.left }}
+            className="fixed z-[9999] bg-white rounded-2xl border border-slate-200 shadow-2xl p-4 w-[320px] sm:w-[490px] flex flex-col sm:flex-row gap-4"
+          >
           {/* Quick Presets */}
           <div className="flex sm:flex-col gap-1.5 flex-wrap sm:w-36 sm:border-r sm:border-slate-100 sm:pr-3">
             <span className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
@@ -387,8 +432,9 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({ value, onChang
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -36,6 +36,8 @@ export async function fetchLeads(params: {
   tabela?: string;
   disposition?: string;
   channel?: string;
+  start_date?: string | null;
+  end_date?: string | null;
 }): Promise<LeadPaginationResponse> {
   const API_URL = getApiUrl();
   const query = new URLSearchParams();
@@ -49,6 +51,8 @@ export async function fetchLeads(params: {
   if (params.tabela && params.tabela !== 'all') query.append('tabela', params.tabela);
   if (params.disposition && params.disposition !== 'all') query.append('disposition', params.disposition);
   if (params.channel && params.channel !== 'all') query.append('channel', params.channel);
+  if (params.start_date) query.append('start_date', params.start_date);
+  if (params.end_date) query.append('end_date', params.end_date);
 
   const res = await fetch(`${API_URL}/api/v1/leads?${query.toString()}`, {
     headers: {

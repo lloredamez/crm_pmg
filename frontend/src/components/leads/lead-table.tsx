@@ -14,6 +14,7 @@ import { formatDate, formatPhone, formatCpf, formatCurrency, cn } from '@/lib/ut
 import { useAuth } from '@/features/auth/auth-provider';
 import { getEffectiveChannelFields, isStandardField } from '@/features/channels/constants';
 import { LeadTimerBadge } from './lead-timer-badge';
+import { DateRangePicker, DateRangeValue } from '@/components/dashboard/date-range-picker';
 import {
   Search,
   Filter,
@@ -54,6 +55,8 @@ interface LeadTableProps {
   units?: Unit[];
   unitFilter?: string;
   onUnitFilterChange?: (unitId: string) => void;
+  dateRange?: DateRangeValue;
+  onDateRangeChange?: (range: DateRangeValue) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   onOpenLeadModal?: (lead: Lead) => void;
@@ -89,6 +92,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   units = [],
   unitFilter = 'all',
   onUnitFilterChange,
+  dateRange,
+  onDateRangeChange,
   searchQuery,
   onSearchChange,
   onOpenLeadModal,
@@ -195,7 +200,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     return count;
   }, [unitFilter, bancoFilter, tabelaFilter, dispositionFilter, attendantFilter]);
 
-  const hasActiveFilters = activeDropdownFiltersCount > 0 || statusFilter !== 'all' || !!searchQuery;
+  const hasActiveFilters =
+    activeDropdownFiltersCount > 0 ||
+    statusFilter !== 'all' ||
+    !!searchQuery ||
+    !!(dateRange?.startDate || dateRange?.endDate);
 
   const handleResetFilters = () => {
     onStatusFilterChange('all');
@@ -204,6 +213,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     onDispositionFilterChange?.('all');
     onAttendantFilterChange?.('all');
     onUnitFilterChange?.('all');
+    onDateRangeChange?.({ startDate: null, endDate: null, presetLabel: 'Todo o período' });
     onSearchChange('');
   };
 
@@ -675,9 +685,12 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           })}
         </div>
 
-        {/* Busca Rápida + Toggle Filtros Avançados */}
-        <div className="flex items-center gap-2 w-full lg:w-auto">
-          <div className="relative flex-1 lg:w-72">
+        {/* Busca Rápida + Calendário + Toggle Filtros Avançados */}
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {dateRange && onDateRangeChange && (
+            <DateRangePicker value={dateRange} onChange={onDateRangeChange} />
+          )}
+          <div className="relative flex-1 lg:w-64">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
