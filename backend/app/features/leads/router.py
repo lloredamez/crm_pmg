@@ -1,3 +1,4 @@
+from datetime import date
 import math
 from uuid import UUID
 from typing import Optional, List
@@ -17,7 +18,11 @@ from app.schemas.lead import (
 )
 from app.schemas.sla_breach import SlaBreachResponse, SlaBreachPaginationResponse
 from app.schemas.lead_history import LeadHistoryItem
-from app.schemas.performance import AttendantPerformanceResponse, AttendantPerformanceItem
+from app.schemas.performance import (
+    AttendantPerformanceResponse,
+    AttendantPerformanceItem,
+    DashboardAnalyticsResponse,
+)
 from app.features.leads.service import LeadService
 
 
@@ -27,6 +32,10 @@ router = APIRouter(prefix="/leads", tags=["Leads"])
 async def get_attendant_performance(
     year: Optional[int] = Query(None),
     month: Optional[int] = Query(None),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    unit_id: Optional[UUID] = Query(None),
+    channel: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -34,11 +43,39 @@ async def get_attendant_performance(
     items = await service.get_attendant_performance(
         year=year,
         month=month,
+        start_date=start_date,
+        end_date=end_date,
+        unit_id=unit_id,
+        channel=channel,
         current_user=current_user
     )
     return AttendantPerformanceResponse(
         items=items,
         total_attendants=len(items)
+    )
+
+
+@router.get("/analytics", response_model=DashboardAnalyticsResponse)
+async def get_dashboard_analytics(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    unit_id: Optional[UUID] = Query(None),
+    channel: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="start_date não pode ser maior que end_date"
+        )
+    service = LeadService(db)
+    return await service.get_dashboard_analytics(
+        start_date=start_date,
+        end_date=end_date,
+        unit_id=unit_id,
+        channel=channel,
+        current_user=current_user
     )
 
 @router.get("/sla-breaches", response_model=SlaBreachPaginationResponse)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from uuid import UUID
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_, update
@@ -1456,37 +1456,9 @@ class LeadService:
 
         return events_list
 
-    async def get_attendant_performance(
-        self,
-        year: Optional[int] = None,
-        month: Optional[int] = None,
-        current_user: Optional[User] = None
-    ) -> List[dict]:
-        from app.models.disposition import Disposition
-        from sqlalchemy import extract, func, case, or_
-
-        u_query = select(User).where(User.role == "attendant")
-        if current_user:
-            if current_user.role == "manager":
-                managed_unit_ids = current_user.managed_unit_ids or []
-                if not managed_unit_ids and current_user.unit_id:
-                    managed_unit_ids = [current_user.unit_id]
-                if managed_unit_ids:
-                    u_query = u_query.where(User.unit_id.in_(managed_unit_ids))
-            elif current_user.role == "supervisor":
-                if current_user.unit_id:
-                    u_query = u_query.where(User.unit_id == current_user.unit_id)
-            elif current_user.role == "attendant":
-                u_query = u_query.where(User.id == current_user.id)
-
-        user_res = await self.db.execute(u_query)
-        attendants = list(user_res.scalars().all())
-
-        if not attendants:
-            return []
-
-        attendant_ids = [u.id for u in attendants]
-        lead_date = func.coalesce(Lead.dispositioned_at, Lead.assigned_at, Lead.created_at)
+    @staticmethod
+    def _lead_classification_conditions():
+        from sqlalchemy import func, or_
 
         is_venda_cond = or_(
             func.lower(Lead.status) == "converted",
@@ -1500,7 +1472,7 @@ class LeadService:
             func.lower(Disposition.name).like("%vendido%"),
             func.lower(Disposition.name).like("%fechado%"),
             func.lower(Disposition.name).like("%convertido%"),
-            func.lower(Disposition.name).like("%pago%")
+            func.lower(Disposition.name).like("%pago%"),
         )
 
         is_perda_cond = or_(
@@ -1514,7 +1486,85 @@ class LeadService:
             func.lower(Disposition.name).like("%perda%"),
             func.lower(Disposition.name).like("%perdido%"),
             func.lower(Disposition.name).like("%sem interesse%"),
-            func.lower(Disposition.name).like("%desistência%")
+            func.lower(Disposition.name).like("%desistência%"),
+        )
+
+        return is_venda_cond, is_perda_cond
+
+    @staticmethod
+    def _resolve_date_bounds(
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+    ) -> Tuple[Optional[datetime], Optional[datetime]]:
+        # Datas do calendário representam dias locais (-03:00) convertidos para UTC
+        br_tz = timezone(timedelta(hours=-3))
+        start_dt = (
+            datetime(start_date.year, start_date.month, start_date.day, 0, 0, 0, tzinfo=br_tz).astimezone(timezone.utc)
+            if start_date
+            else None
+        )
+        end_dt = (
+            datetime(end_date.year, end_date.month, end_date.day, 23, 59, 59, 999999, tzinfo=br_tz).astimezone(timezone.utc)
+            if end_date
+            else None
+        )
+        return start_dt, end_dt
+
+    @staticmethod
+    def _allowed_unit_ids_for_user(current_user: Optional[User]) -> Optional[List[UUID]]:
+        if not current_user:
+            return None
+        if current_user.role == "manager":
+            managed = list(current_user.managed_unit_ids or [])
+            if not managed and current_user.unit_id:
+                managed = [current_user.unit_id]
+            return managed
+        if current_user.role == "supervisor" and current_user.unit_id:
+            return [current_user.unit_id]
+        return None
+
+    async def get_attendant_performance(
+        self,
+        year: Optional[int] = None,
+        month: Optional[int] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        unit_id: Optional[UUID] = None,
+        channel: Optional[str] = None,
+        current_user: Optional[User] = None
+    ) -> List[dict]:
+        from sqlalchemy import extract, func, case
+
+        u_query = select(User).where(User.role == "attendant")
+        allowed_units = self._allowed_unit_ids_for_user(current_user)
+        if current_user and current_user.role == "attendant":
+            u_query = u_query.where(User.id == current_user.id)
+        elif allowed_units is not None:
+            if unit_id and unit_id in allowed_units:
+                u_query = u_query.where(User.unit_id == unit_id)
+            else:
+                u_query = u_query.where(User.unit_id.in_(allowed_units))
+        elif unit_id:
+            u_query = u_query.where(User.unit_id == unit_id)
+
+        user_res = await self.db.execute(u_query)
+        attendants = list(user_res.scalars().all())
+
+        if not attendants:
+            return []
+
+        attendant_ids = [u.id for u in attendants]
+        lead_date = func.coalesce(Lead.dispositioned_at, Lead.assigned_at, Lead.created_at)
+        is_venda_cond, is_perda_cond = self._lead_classification_conditions()
+
+        first_contact_minutes_expr = case(
+            (
+                (Lead.revealed_at.isnot(None))
+                & (Lead.assigned_at.isnot(None))
+                & (Lead.revealed_at >= Lead.assigned_at),
+                func.extract("epoch", Lead.revealed_at - Lead.assigned_at) / 60.0,
+            ),
+            else_=None,
         )
 
         agg_query = (
@@ -1523,20 +1573,30 @@ class LeadService:
                 func.count(Lead.id).label("total_leads"),
                 func.sum(case((is_venda_cond, 1), else_=0)).label("vendas"),
                 func.sum(case((is_perda_cond, 1), else_=0)).label("perdas"),
-                func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_total_liberado")
+                func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_total_liberado"),
+                func.avg(first_contact_minutes_expr).label("avg_first_contact_minutes"),
             )
             .outerjoin(Disposition, Lead.disposition_id == Disposition.id)
             .where(Lead.current_attendant_id.in_(attendant_ids))
         )
 
-        if year is not None:
-            agg_query = agg_query.where(extract("year", lead_date) == year)
-        if month is not None:
-            agg_query = agg_query.where(extract("month", lead_date) == month)
+        start_dt, end_dt = self._resolve_date_bounds(start_date, end_date)
+        if start_dt is not None:
+            agg_query = agg_query.where(lead_date >= start_dt)
+        if end_dt is not None:
+            agg_query = agg_query.where(lead_date <= end_dt)
+        if start_dt is None and end_dt is None:
+            if year is not None:
+                agg_query = agg_query.where(extract("year", lead_date) == year)
+            if month is not None:
+                agg_query = agg_query.where(extract("month", lead_date) == month)
+
+        if channel and channel != "all":
+            agg_query = agg_query.where(func.lower(Lead.channel_code) == func.lower(channel))
 
         agg_query = agg_query.group_by(Lead.current_attendant_id)
-
         agg_res = await self.db.execute(agg_query)
+
         stats_map = {}
         for row in agg_res.all():
             att_id = row.attendant_id
@@ -1544,16 +1604,35 @@ class LeadService:
             v = row.vendas or 0
             p = row.perdas or 0
             val = float(row.valor_total_liberado or 0.0)
-            outros = total_l - v - p
-            if outros < 0:
-                outros = 0
+            outros = max(0, total_l - v - p)
+            conv_rate = round((v / total_l) * 100.0, 1) if total_l > 0 else 0.0
+            avg_tkt = round(val / v, 2) if v > 0 else 0.0
+            avg_fc = round(float(row.avg_first_contact_minutes), 1) if row.avg_first_contact_minutes is not None else None
             stats_map[att_id] = {
                 "total_leads": total_l,
                 "vendas": v,
                 "perdas": p,
                 "outros": outros,
-                "valor_total_liberado": val
+                "valor_total_liberado": val,
+                "conversion_rate": conv_rate,
+                "avg_ticket": avg_tkt,
+                "avg_first_contact_minutes": avg_fc,
             }
+
+        breach_query = (
+            select(
+                SlaBreach.attendant_id,
+                func.count(SlaBreach.id).label("breaches"),
+            )
+            .where(SlaBreach.attendant_id.in_(attendant_ids))
+        )
+        if start_dt is not None:
+            breach_query = breach_query.where(SlaBreach.breached_at >= start_dt)
+        if end_dt is not None:
+            breach_query = breach_query.where(SlaBreach.breached_at <= end_dt)
+        breach_query = breach_query.group_by(SlaBreach.attendant_id)
+        breach_res = await self.db.execute(breach_query)
+        breach_map = {row.attendant_id: int(row.breaches or 0) for row in breach_res.all()}
 
         result_items = []
         for u in attendants:
@@ -1562,7 +1641,10 @@ class LeadService:
                 "vendas": 0,
                 "perdas": 0,
                 "outros": 0,
-                "valor_total_liberado": 0.0
+                "valor_total_liberado": 0.0,
+                "conversion_rate": 0.0,
+                "avg_ticket": 0.0,
+                "avg_first_contact_minutes": None,
             })
             result_items.append({
                 "id": u.id,
@@ -1574,11 +1656,384 @@ class LeadService:
                 "vendas": st["vendas"],
                 "perdas": st["perdas"],
                 "outros": st["outros"],
-                "valor_total_liberado": st["valor_total_liberado"]
+                "valor_total_liberado": st["valor_total_liberado"],
+                "conversion_rate": st["conversion_rate"],
+                "avg_ticket": st["avg_ticket"],
+                "avg_first_contact_minutes": st["avg_first_contact_minutes"],
+                "sla_breaches": breach_map.get(u.id, 0),
             })
 
         result_items.sort(key=lambda x: (x["vendas"], x["valor_total_liberado"]), reverse=True)
         return result_items
+
+    async def get_dashboard_analytics(
+        self,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        unit_id: Optional[UUID] = None,
+        channel: Optional[str] = None,
+        current_user: Optional[User] = None,
+    ) -> dict:
+        from sqlalchemy import func, case, text
+
+        is_venda_cond, is_perda_cond = self._lead_classification_conditions()
+        start_dt, end_dt = self._resolve_date_bounds(start_date, end_date)
+        allowed_units = self._allowed_unit_ids_for_user(current_user)
+
+        def apply_scope(q):
+            if current_user and current_user.role == "attendant":
+                q = q.where(Lead.current_attendant_id == current_user.id)
+            elif allowed_units is not None:
+                if unit_id and unit_id in allowed_units:
+                    q = q.where(Lead.unit_id == unit_id)
+                else:
+                    q = q.where(Lead.unit_id.in_(allowed_units))
+            elif unit_id:
+                q = q.where(Lead.unit_id == unit_id)
+
+            if channel and channel != "all":
+                q = q.where(func.lower(Lead.channel_code) == func.lower(channel))
+            return q
+
+        def apply_date_range(q, s_dt, e_dt):
+            if s_dt is not None:
+                q = q.where(Lead.created_at >= s_dt)
+            if e_dt is not None:
+                q = q.where(Lead.created_at <= e_dt)
+            return q
+
+        is_active_sla_cond = func.lower(Lead.status).in_(["assigned", "in_progress"])
+        is_expired_cond = func.lower(Lead.status) == "expired"
+
+        first_contact_min_expr = case(
+            (
+                (Lead.revealed_at.isnot(None))
+                & (Lead.assigned_at.isnot(None))
+                & (Lead.revealed_at >= Lead.assigned_at),
+                func.extract("epoch", Lead.revealed_at - Lead.assigned_at) / 60.0,
+            ),
+            else_=None,
+        )
+        resolution_hrs_expr = case(
+            (
+                (Lead.dispositioned_at.isnot(None))
+                & (Lead.dispositioned_at >= Lead.created_at)
+                & (is_venda_cond | is_perda_cond),
+                func.extract("epoch", Lead.dispositioned_at - Lead.created_at) / 3600.0,
+            ),
+            else_=None,
+        )
+
+        # 1. Summary KPIs
+        summary_q = apply_scope(
+            apply_date_range(
+                select(
+                    func.count(Lead.id).label("total_leads"),
+                    func.sum(case((is_active_sla_cond, 1), else_=0)).label("active_sla_leads"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted_leads"),
+                    func.sum(case((is_perda_cond, 1), else_=0)).label("lost_leads"),
+                    func.sum(case((is_expired_cond, 1), else_=0)).label("expired_leads"),
+                    func.sum(func.coalesce(Lead.valor_liberado, 0.0)).label("total_valor"),
+                    func.sum(case((is_active_sla_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_ativos"),
+                    func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_convertidos"),
+                    func.sum(case((is_perda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_perdidos"),
+                    func.avg(first_contact_min_expr).label("avg_first_contact"),
+                    func.avg(resolution_hrs_expr).label("avg_resolution"),
+                ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        )
+        s_row = (await self.db.execute(summary_q)).one()
+
+        total_leads = int(s_row.total_leads or 0)
+        converted_leads = int(s_row.converted_leads or 0)
+        lost_leads = int(s_row.lost_leads or 0)
+        active_sla_leads = int(s_row.active_sla_leads or 0)
+        expired_leads = int(s_row.expired_leads or 0)
+        valor_convertidos = float(s_row.valor_convertidos or 0.0)
+        conversion_rate = round((converted_leads / total_leads) * 100.0, 1) if total_leads > 0 else 0.0
+        avg_ticket = round(valor_convertidos / converted_leads, 2) if converted_leads > 0 else 0.0
+
+        # Previous period comparison (when both start_date and end_date are set)
+        prev_total = None
+        prev_converted = None
+        prev_lost = None
+        if start_date and end_date:
+            period_days = (end_date - start_date).days + 1
+            prev_start_date = start_date - timedelta(days=period_days)
+            prev_end_date = start_date - timedelta(days=1)
+            prev_s_dt, prev_e_dt = self._resolve_date_bounds(prev_start_date, prev_end_date)
+            prev_q = apply_scope(
+                apply_date_range(
+                    select(
+                        func.count(Lead.id).label("total"),
+                        func.sum(case((is_venda_cond, 1), else_=0)).label("converted"),
+                        func.sum(case((is_perda_cond, 1), else_=0)).label("lost"),
+                    ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                    prev_s_dt,
+                    prev_e_dt,
+                )
+            )
+            p_row = (await self.db.execute(prev_q)).one()
+            prev_total = int(p_row.total or 0)
+            prev_converted = int(p_row.converted or 0)
+            prev_lost = int(p_row.lost or 0)
+
+        # 2. SLA Breaches Breakdown
+        breach_q = select(
+            func.count(SlaBreach.id).label("total"),
+            func.sum(case((SlaBreach.breach_type == "first_contact_timeout", 1), else_=0)).label("fc_timeout"),
+            func.sum(case((SlaBreach.breach_type == "disposition_timeout", 1), else_=0)).label("disp_timeout"),
+            func.sum(case((SlaBreach.action_taken == "reallocated", 1), else_=0)).label("reallocated"),
+            func.sum(case((SlaBreach.action_taken == "marked_expired", 1), else_=0)).label("marked_expired"),
+        )
+        if current_user and current_user.role == "attendant":
+            breach_q = breach_q.where(SlaBreach.attendant_id == current_user.id)
+        elif allowed_units is not None:
+            if unit_id and unit_id in allowed_units:
+                breach_q = breach_q.where(SlaBreach.unit_id == unit_id)
+            else:
+                breach_q = breach_q.where(SlaBreach.unit_id.in_(allowed_units))
+        elif unit_id:
+            breach_q = breach_q.where(SlaBreach.unit_id == unit_id)
+
+        if start_dt is not None:
+            breach_q = breach_q.where(SlaBreach.breached_at >= start_dt)
+        if end_dt is not None:
+            breach_q = breach_q.where(SlaBreach.breached_at <= end_dt)
+
+        b_row = (await self.db.execute(breach_q)).one()
+        total_breaches = int(b_row.total or 0)
+        sla_compliance = round(max(0.0, (1.0 - (total_breaches / total_leads)) * 100.0), 1) if total_leads > 0 else 100.0
+
+        # 3. Timeline (grouped by local BRT day)
+        local_day_expr = func.date(func.timezone("America/Sao_Paulo", Lead.created_at))
+        timeline_q = apply_scope(
+            apply_date_range(
+                select(
+                    local_day_expr.label("day"),
+                    func.count(Lead.id).label("total"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted"),
+                    func.sum(case((is_perda_cond, 1), else_=0)).label("lost"),
+                    func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_liberado"),
+                ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        ).group_by(local_day_expr).order_by(local_day_expr)
+
+        timeline_rows = (await self.db.execute(timeline_q)).all()
+        timeline_map = {
+            row.day: {
+                "total": int(row.total or 0),
+                "converted": int(row.converted or 0),
+                "lost": int(row.lost or 0),
+                "valor_liberado": float(row.valor_liberado or 0.0),
+            }
+            for row in timeline_rows
+            if row.day is not None
+        }
+
+        timeline = []
+        if start_date and end_date and (end_date - start_date).days <= 90:
+            cur = start_date
+            while cur <= end_date:
+                d_data = timeline_map.get(cur, {"total": 0, "converted": 0, "lost": 0, "valor_liberado": 0.0})
+                timeline.append({
+                    "date": cur.isoformat(),
+                    "label": cur.strftime("%d/%m"),
+                    **d_data,
+                })
+                cur += timedelta(days=1)
+        else:
+            for d_key in sorted(timeline_map.keys()):
+                d_data = timeline_map[d_key]
+                timeline.append({
+                    "date": d_key.isoformat(),
+                    "label": d_key.strftime("%d/%m"),
+                    **d_data,
+                })
+
+        # 4. Funnel stages
+        funnel_q = apply_scope(
+            apply_date_range(
+                select(
+                    func.sum(case((Lead.assigned_at.isnot(None), 1), else_=0)).label("assigned_count"),
+                    func.sum(case((Lead.is_revealed.is_(True), 1), else_=0)).label("revealed_count"),
+                    func.sum(case((Lead.disposition_id.isnot(None), 1), else_=0)).label("tabulated_count"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted_count"),
+                ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        )
+        f_row = (await self.db.execute(funnel_q)).one()
+        base_total = total_leads if total_leads > 0 else 1
+        funnel = [
+            {"stage": "received", "label": "Leads Recebidos", "count": total_leads, "percentage": 100.0 if total_leads > 0 else 0.0},
+            {"stage": "assigned", "label": "Distribuídos", "count": int(f_row.assigned_count or 0), "percentage": round((int(f_row.assigned_count or 0) / base_total) * 100.0, 1)},
+            {"stage": "revealed", "label": "Atendimento Iniciado", "count": int(f_row.revealed_count or 0), "percentage": round((int(f_row.revealed_count or 0) / base_total) * 100.0, 1)},
+            {"stage": "tabulated", "label": "Tabulados", "count": int(f_row.tabulated_count or 0), "percentage": round((int(f_row.tabulated_count or 0) / base_total) * 100.0, 1)},
+            {"stage": "converted", "label": "Convertidos", "count": int(f_row.converted_count or 0), "percentage": round((int(f_row.converted_count or 0) / base_total) * 100.0, 1)},
+        ]
+
+        # 5. Top Loss / Tabulation Reasons
+        loss_q = apply_scope(
+            apply_date_range(
+                select(
+                    Disposition.name.label("name"),
+                    Disposition.category.label("category"),
+                    func.count(Lead.id).label("cnt"),
+                )
+                .join(Disposition, Lead.disposition_id == Disposition.id)
+                .where(is_perda_cond),
+                start_dt,
+                end_dt,
+            )
+        ).group_by(Disposition.name, Disposition.category).order_by(func.count(Lead.id).desc()).limit(8)
+        loss_rows = (await self.db.execute(loss_q)).all()
+        total_loss_for_pct = sum(int(r.cnt or 0) for r in loss_rows) or 1
+        loss_reasons = [
+            {
+                "name": r.name,
+                "category": r.category,
+                "count": int(r.cnt or 0),
+                "percentage": round((int(r.cnt or 0) / total_loss_for_pct) * 100.0, 1),
+            }
+            for r in loss_rows
+        ]
+
+        # 6. By Channel
+        chan_expr = func.coalesce(func.nullif(func.trim(Lead.channel_code), ""), "Sem Canal")
+        chan_q = apply_scope(
+            apply_date_range(
+                select(
+                    chan_expr.label("channel"),
+                    func.count(Lead.id).label("total"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted"),
+                    func.sum(case((is_perda_cond, 1), else_=0)).label("lost"),
+                    func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_liberado"),
+                ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        ).group_by(chan_expr).order_by(func.count(Lead.id).desc()).limit(10)
+        by_channel = []
+        for r in (await self.db.execute(chan_q)).all():
+            t = int(r.total or 0)
+            c = int(r.converted or 0)
+            by_channel.append({
+                "channel": r.channel,
+                "total": t,
+                "converted": c,
+                "lost": int(r.lost or 0),
+                "conversion_rate": round((c / t) * 100.0, 1) if t > 0 else 0.0,
+                "valor_liberado": float(r.valor_liberado or 0.0),
+            })
+
+        # 7. By Bank
+        bank_expr = func.coalesce(func.nullif(func.trim(Lead.banco), ""), "Não Informado")
+        bank_q = apply_scope(
+            apply_date_range(
+                select(
+                    bank_expr.label("banco"),
+                    func.count(Lead.id).label("total"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted"),
+                    func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_liberado"),
+                ).outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        ).group_by(bank_expr).order_by(func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).desc(), func.count(Lead.id).desc()).limit(10)
+        by_bank = []
+        for r in (await self.db.execute(bank_q)).all():
+            c = int(r.converted or 0)
+            val = float(r.valor_liberado or 0.0)
+            by_bank.append({
+                "banco": r.banco,
+                "total": int(r.total or 0),
+                "converted": c,
+                "valor_liberado": val,
+                "avg_ticket": round(val / c, 2) if c > 0 else 0.0,
+            })
+
+        # 8. By Unit
+        unit_q = apply_scope(
+            apply_date_range(
+                select(
+                    Unit.id.label("unit_id"),
+                    func.coalesce(Unit.name, "Sem Unidade").label("unit_name"),
+                    func.count(Lead.id).label("total"),
+                    func.sum(case((is_venda_cond, 1), else_=0)).label("converted"),
+                    func.sum(case((is_venda_cond, func.coalesce(Lead.valor_liberado, 0.0)), else_=0.0)).label("valor_liberado"),
+                )
+                .outerjoin(Unit, Lead.unit_id == Unit.id)
+                .outerjoin(Disposition, Lead.disposition_id == Disposition.id),
+                start_dt,
+                end_dt,
+            )
+        ).group_by(Unit.id, Unit.name).order_by(func.count(Lead.id).desc())
+
+        unit_breach_q = select(
+            SlaBreach.unit_id,
+            func.count(SlaBreach.id).label("cnt"),
+        )
+        if start_dt is not None:
+            unit_breach_q = unit_breach_q.where(SlaBreach.breached_at >= start_dt)
+        if end_dt is not None:
+            unit_breach_q = unit_breach_q.where(SlaBreach.breached_at <= end_dt)
+        unit_breach_q = unit_breach_q.group_by(SlaBreach.unit_id)
+        unit_breach_map = {r.unit_id: int(r.cnt or 0) for r in (await self.db.execute(unit_breach_q)).all()}
+
+        by_unit = []
+        for r in (await self.db.execute(unit_q)).all():
+            t = int(r.total or 0)
+            c = int(r.converted or 0)
+            by_unit.append({
+                "unit_id": str(r.unit_id) if r.unit_id else None,
+                "unit_name": r.unit_name,
+                "total": t,
+                "converted": c,
+                "conversion_rate": round((c / t) * 100.0, 1) if t > 0 else 0.0,
+                "valor_liberado": float(r.valor_liberado or 0.0),
+                "sla_breaches": unit_breach_map.get(r.unit_id, 0),
+            })
+
+        return {
+            "summary": {
+                "total_leads": total_leads,
+                "prev_total_leads": prev_total,
+                "active_sla_leads": active_sla_leads,
+                "converted_leads": converted_leads,
+                "prev_converted_leads": prev_converted,
+                "lost_leads": lost_leads,
+                "prev_lost_leads": prev_lost,
+                "expired_leads": expired_leads,
+                "conversion_rate": conversion_rate,
+                "avg_ticket": avg_ticket,
+                "total_valor_liberado": float(s_row.total_valor or 0.0),
+                "valor_liberado_ativos": float(s_row.valor_ativos or 0.0),
+                "valor_liberado_convertidos": valor_convertidos,
+                "valor_liberado_perdidos": float(s_row.valor_perdidos or 0.0),
+                "avg_first_contact_minutes": round(float(s_row.avg_first_contact), 1) if s_row.avg_first_contact is not None else None,
+                "avg_resolution_hours": round(float(s_row.avg_resolution), 1) if s_row.avg_resolution is not None else None,
+                "sla_compliance_rate": sla_compliance,
+                "total_sla_breaches": total_breaches,
+            },
+            "timeline": timeline,
+            "funnel": funnel,
+            "loss_reasons": loss_reasons,
+            "by_channel": by_channel,
+            "by_bank": by_bank,
+            "by_unit": by_unit,
+            "sla_breakdown": {
+                "first_contact_timeout": int(b_row.fc_timeout or 0),
+                "disposition_timeout": int(b_row.disp_timeout or 0),
+                "reallocated": int(b_row.reallocated or 0),
+                "marked_expired": int(b_row.marked_expired or 0),
+            },
+        }
 
 
 
