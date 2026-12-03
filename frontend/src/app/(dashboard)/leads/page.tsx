@@ -8,6 +8,8 @@ import { Header } from '@/components/layout/header';
 import { KpiCards } from '@/components/dashboard/kpi-cards';
 import { AttendantPerformanceTable } from '@/components/dashboard/attendant-performance-table';
 import { AnalyticsChart } from '@/components/dashboard/analytics-chart';
+import { DateRangePicker, DateRangeValue } from '@/components/dashboard/date-range-picker';
+import { DashboardInsights } from '@/components/dashboard/dashboard-insights';
 import { LeadTable } from '@/components/leads/lead-table';
 import { LeadModal } from '@/components/leads/lead-modal';
 import { LeadDetailsModal } from '@/components/leads/lead-details-modal';
@@ -16,7 +18,8 @@ import { UserManagement } from '@/components/users/user-management';
 import { SettingsPage } from '@/components/settings/settings-page';
 import { SimulationsManagement } from '@/components/simulations/simulations-management';
 import { LogsModule } from '@/components/logs/logs-module';
-import { fetchLeads, fetchUsers, updateUserStatus, reassignLead, bulkReassignLeads, revealLead, claimLead } from '@/features/leads/api';
+import { fetchLeads, fetchUsers, updateUserStatus, reassignLead, bulkReassignLeads, revealLead, claimLead, fetchDashboardAnalytics } from '@/features/leads/api';
+import { Building2, Share2, BarChart3 } from 'lucide-react';
 import { fetchDispositions } from '@/features/dispositions/api';
 import { fetchChannels } from '@/features/channels/api';
 import { fetchUnits } from '@/features/units/api';
@@ -44,6 +47,22 @@ export default function LeadsDashboardPage() {
   const [selectedDetailsLead, setSelectedDetailsLead] = useState<Lead | null>(null);
   const [selectedTabulateLead, setSelectedTabulateLead] = useState<Lead | null>(null);
   const [filterOnlyMyLeads, setFilterOnlyMyLeads] = useState(false);
+
+  // Dashboard global filters (Calendar range, Unit, Channel)
+  const [dashboardDateRange, setDashboardDateRange] = useState<DateRangeValue>(() => {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - 29);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return {
+      startDate: fmt(start),
+      endDate: fmt(end),
+      presetLabel: 'Últimos 30 dias',
+    };
+  });
+  const [dashboardUnitFilter, setDashboardUnitFilter] = useState('all');
+  const [dashboardChannelFilter, setDashboardChannelFilter] = useState('all');
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -170,6 +189,25 @@ export default function LeadsDashboardPage() {
     refetchInterval: 5000, // Automatic real-time polling fallback
   });
 
+  const { data: analyticsData, isLoading: isAnalyticsLoading } = useQuery({
+    queryKey: [
+      'dashboard-analytics',
+      dashboardDateRange.startDate,
+      dashboardDateRange.endDate,
+      dashboardUnitFilter,
+      dashboardChannelFilter,
+    ],
+    queryFn: () =>
+      fetchDashboardAnalytics({
+        startDate: dashboardDateRange.startDate,
+        endDate: dashboardDateRange.endDate,
+        unitId: dashboardUnitFilter,
+        channel: dashboardChannelFilter,
+      }),
+    enabled: !!user && activeTab === 'overview',
+    refetchInterval: 10000,
+  });
+
   // Listen to Socket real-time updates to invalidate queries and refetch automatically
   useEffect(() => {
     if (!socket) return;
@@ -182,6 +220,8 @@ export default function LeadsDashboardPage() {
       queryClient.invalidateQueries({ queryKey: ['leads'] });
       queryClient.refetchQueries({ queryKey: ['leads'] });
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['attendant-performance'] });
       refetchLeads();
       refetchUsers();
     };
@@ -340,17 +380,101 @@ export default function LeadsDashboardPage() {
           />
         ) : (
           <>
+            {/* Dashboard Global Filter Bar when on overview */}
+            {activeTab === 'overview' && (
+              <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
+                    <BarChart3 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Dashboard Analítica de Leads & SLA
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Filtre por período no calendário, unidade ou canal para análises detalhadas
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <DateRangePicker
+                    value={dashboardDateRange}
+                    onChange={setDashboardDateRange}
+                  />
+
+                  {availableUnits.length > 0 && (isAdmin || user?.role === 'manager') && (
+                    <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs shadow-sm">
+                      <Building2 className="w-3.5 h-3.5 text-brand-600 shrink-0" />
+                      <select
+                        value={dashboardUnitFilter}
+                        onChange={(e) => setDashboardUnitFilter(e.target.value)}
+                        className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">Todas as Unidades</option>
+                        {availableUnits.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {availableChannels.length > 0 && (
+                    <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs shadow-sm">
+                      <Share2 className="w-3.5 h-3.5 text-brand-600 shrink-0" />
+                      <select
+                        value={dashboardChannelFilter}
+                        onChange={(e) => setDashboardChannelFilter(e.target.value)}
+                        className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">Todos os Canais</option>
+                        {availableChannels.map((ch) => (
+                          <option key={ch.id} value={ch.code}>
+                            {ch.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* KPI Summary Cards */}
-            <KpiCards
-              totalLeads={total}
-              assignedLeads={assignedLeadsCount}
-              convertedLeads={convertedLeadsCount}
-              lostLeads={lostLeadsCount}
-              totalValorLiberado={totalValorLiberado}
-              valorLiberadoAtivos={valorLiberadoAtivos}
-              valorLiberadoConvertidos={valorLiberadoConvertidos}
-              valorLiberadoPerdidos={valorLiberadoPerdidos}
-            />
+            {activeTab === 'overview' && analyticsData?.summary ? (
+              <KpiCards
+                totalLeads={analyticsData.summary.total_leads}
+                assignedLeads={analyticsData.summary.active_sla_leads}
+                convertedLeads={analyticsData.summary.converted_leads}
+                lostLeads={analyticsData.summary.lost_leads}
+                totalValorLiberado={analyticsData.summary.total_valor_liberado}
+                valorLiberadoAtivos={analyticsData.summary.valor_liberado_ativos}
+                valorLiberadoConvertidos={analyticsData.summary.valor_liberado_convertidos}
+                valorLiberadoPerdidos={analyticsData.summary.valor_liberado_perdidos}
+                prevTotalLeads={analyticsData.summary.prev_total_leads}
+                prevConvertedLeads={analyticsData.summary.prev_converted_leads}
+                prevLostLeads={analyticsData.summary.prev_lost_leads}
+                conversionRate={analyticsData.summary.conversion_rate}
+                avgTicket={analyticsData.summary.avg_ticket}
+                avgFirstContactMinutes={analyticsData.summary.avg_first_contact_minutes}
+                slaComplianceRate={analyticsData.summary.sla_compliance_rate}
+                totalSlaBreaches={analyticsData.summary.total_sla_breaches}
+                showExtendedMetrics={true}
+              />
+            ) : (
+              <KpiCards
+                totalLeads={total}
+                assignedLeads={assignedLeadsCount}
+                convertedLeads={convertedLeadsCount}
+                lostLeads={lostLeadsCount}
+                totalValorLiberado={totalValorLiberado}
+                valorLiberadoAtivos={valorLiberadoAtivos}
+                valorLiberadoConvertidos={valorLiberadoConvertidos}
+                valorLiberadoPerdidos={valorLiberadoPerdidos}
+              />
+            )}
 
             {/* Role Filter Notice */}
             {user?.role === 'supervisor' && (
@@ -361,11 +485,31 @@ export default function LeadsDashboardPage() {
               </div>
             )}
 
-            {/* Dashboard View (Overview): Tabela de Desempenho por Atendente */}
+            {/* Dashboard View (Overview): Gráficos + Insights + Ranking de Atendentes */}
             {activeTab === 'overview' ? (
-              <AttendantPerformanceTable leads={leads} users={users} />
+              <>
+                <AnalyticsChart
+                  data={analyticsData?.timeline}
+                  isLoading={isAnalyticsLoading}
+                />
+                <DashboardInsights
+                  analytics={analyticsData}
+                  isLoading={isAnalyticsLoading}
+                />
+                <AttendantPerformanceTable
+                  leads={leads}
+                  users={users}
+                  startDate={dashboardDateRange.startDate}
+                  endDate={dashboardDateRange.endDate}
+                  unitId={dashboardUnitFilter}
+                  channel={dashboardChannelFilter}
+                />
+              </>
             ) : activeTab === 'analytics' ? (
-              <AnalyticsChart />
+              <AnalyticsChart
+                data={analyticsData?.timeline}
+                isLoading={isAnalyticsLoading}
+              />
             ) : (
               /* Leads View: Tabela de Gerenciamento de Leads */
               <LeadTable

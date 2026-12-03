@@ -268,6 +268,10 @@ export interface AttendantPerformanceItem {
   perdas: number;
   outros: number;
   valor_total_liberado: number;
+  conversion_rate: number;
+  avg_ticket: number;
+  avg_first_contact_minutes?: number | null;
+  sla_breaches: number;
 }
 
 export interface AttendantPerformanceResponse {
@@ -275,17 +279,124 @@ export interface AttendantPerformanceResponse {
   total_attendants: number;
 }
 
+export interface AnalyticsSummary {
+  total_leads: number;
+  prev_total_leads?: number | null;
+  active_sla_leads: number;
+  converted_leads: number;
+  prev_converted_leads?: number | null;
+  lost_leads: number;
+  prev_lost_leads?: number | null;
+  expired_leads: number;
+  conversion_rate: number;
+  avg_ticket: number;
+  total_valor_liberado: number;
+  valor_liberado_ativos: number;
+  valor_liberado_convertidos: number;
+  valor_liberado_perdidos: number;
+  avg_first_contact_minutes?: number | null;
+  avg_resolution_hours?: number | null;
+  sla_compliance_rate: number;
+  total_sla_breaches: number;
+}
+
+export interface AnalyticsTimelinePoint {
+  date: string;
+  label: string;
+  total: number;
+  converted: number;
+  lost: number;
+  valor_liberado: number;
+}
+
+export interface AnalyticsFunnelStage {
+  stage: string;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
+export interface AnalyticsLossReason {
+  name: string;
+  category?: string | null;
+  count: number;
+  percentage: number;
+}
+
+export interface AnalyticsChannelItem {
+  channel: string;
+  total: number;
+  converted: number;
+  lost: number;
+  conversion_rate: number;
+  valor_liberado: number;
+}
+
+export interface AnalyticsBankItem {
+  banco: string;
+  total: number;
+  converted: number;
+  valor_liberado: number;
+  avg_ticket: number;
+}
+
+export interface AnalyticsUnitItem {
+  unit_id?: string | null;
+  unit_name: string;
+  total: number;
+  converted: number;
+  conversion_rate: number;
+  valor_liberado: number;
+  sla_breaches: number;
+}
+
+export interface AnalyticsSlaBreakdown {
+  first_contact_timeout: number;
+  disposition_timeout: number;
+  reallocated: number;
+  marked_expired: number;
+}
+
+export interface DashboardAnalyticsResponse {
+  summary: AnalyticsSummary;
+  timeline: AnalyticsTimelinePoint[];
+  funnel: AnalyticsFunnelStage[];
+  loss_reasons: AnalyticsLossReason[];
+  by_channel: AnalyticsChannelItem[];
+  by_bank: AnalyticsBankItem[];
+  by_unit: AnalyticsUnitItem[];
+  sla_breakdown: AnalyticsSlaBreakdown;
+}
+
 export async function fetchAttendantPerformance(params?: {
   year?: number | 'all';
   month?: number | 'all';
+  startDate?: string | null;
+  endDate?: string | null;
+  unitId?: string;
+  channel?: string;
 }): Promise<AttendantPerformanceResponse> {
   const API_URL = getApiUrl();
   const query = new URLSearchParams();
-  if (params?.year && params.year !== 'all') {
-    query.append('year', params.year.toString());
+  if (params?.startDate) {
+    query.append('start_date', params.startDate);
   }
-  if (params?.month !== undefined && params.month !== 'all') {
-    query.append('month', (Number(params.month) + 1).toString());
+  if (params?.endDate) {
+    query.append('end_date', params.endDate);
+  }
+  if (!params?.startDate && !params?.endDate) {
+    if (params?.year && params.year !== 'all') {
+      query.append('year', params.year.toString());
+    }
+    if (params?.month !== undefined && params.month !== 'all') {
+      query.append('month', (Number(params.month) + 1).toString());
+    }
+  }
+  if (params?.unitId && params.unitId !== 'all') {
+    query.append('unit_id', params.unitId);
+  }
+  if (params?.channel && params.channel !== 'all') {
+    query.append('channel', params.channel);
   }
 
   const res = await fetch(`${API_URL}/api/v1/leads/performance?${query.toString()}`, {
@@ -294,5 +405,26 @@ export async function fetchAttendantPerformance(params?: {
     },
   });
   return handleResponse<AttendantPerformanceResponse>(res);
+}
+
+export async function fetchDashboardAnalytics(params?: {
+  startDate?: string | null;
+  endDate?: string | null;
+  unitId?: string;
+  channel?: string;
+}): Promise<DashboardAnalyticsResponse> {
+  const API_URL = getApiUrl();
+  const query = new URLSearchParams();
+  if (params?.startDate) query.append('start_date', params.startDate);
+  if (params?.endDate) query.append('end_date', params.endDate);
+  if (params?.unitId && params.unitId !== 'all') query.append('unit_id', params.unitId);
+  if (params?.channel && params.channel !== 'all') query.append('channel', params.channel);
+
+  const res = await fetch(`${API_URL}/api/v1/leads/analytics?${query.toString()}`, {
+    headers: {
+      ...getAuthHeaders(),
+    },
+  });
+  return handleResponse<DashboardAnalyticsResponse>(res);
 }
 
