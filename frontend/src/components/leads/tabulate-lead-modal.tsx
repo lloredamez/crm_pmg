@@ -22,6 +22,7 @@ export const TabulateLeadModal: React.FC<TabulateLeadModalProps> = ({
   onSuccess,
 }) => {
   const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const isManagerOrSupervisor = user?.role === 'manager' || user?.role === 'supervisor';
   const [dispositions, setDispositions] = useState<Disposition[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -132,7 +133,7 @@ export const TabulateLeadModal: React.FC<TabulateLeadModalProps> = ({
       setErrorMsg('Gerentes e supervisores não têm permissão para tabular leads.');
       return;
     }
-    if (isTerminal) {
+    if (isTerminal && !isAdmin) {
       setErrorMsg('Este lead atingiu o final do fluxo e não pode mais ser tabulado.');
       return;
     }
@@ -275,7 +276,11 @@ export const TabulateLeadModal: React.FC<TabulateLeadModalProps> = ({
         {isTerminal && (
           <div className="mb-4 bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded-2xl flex items-center gap-2 shrink-0">
             <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-            <span>Este lead atingiu o final do fluxo (Venda/Perda) e não pode receber novas tabulações.</span>
+            <span>
+              {isAdmin
+                ? 'Este lead atingiu o final do fluxo (Venda/Perda). Como administrador, você pode corrigir a tabulação mantendo o lead com o atendente atual.'
+                : 'Este lead atingiu o final do fluxo (Venda/Perda) e não pode receber novas tabulações.'}
+            </span>
           </div>
         )}
 
@@ -514,7 +519,7 @@ export const TabulateLeadModal: React.FC<TabulateLeadModalProps> = ({
 
               <button
                 type="submit"
-                disabled={submitting || isTerminal}
+                disabled={submitting || (isTerminal && !isAdmin)}
                 className={`px-4 py-2 rounded-xl text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed ${
                   isWonDisposition
                     ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20'

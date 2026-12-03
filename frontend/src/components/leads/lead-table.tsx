@@ -485,7 +485,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
         const isManagerOrSupervisorRole = user?.role === 'manager' || user?.role === 'supervisor';
         const canClaimLead = user?.role === 'attendant' || user?.role === 'admin';
-        const isTabulateDisabled = !isRevealed || isTerminal || isManagerOrSupervisorRole;
+        const isTabulateDisabled = isAdminRole ? false : (!isRevealed || isTerminal || isManagerOrSupervisorRole);
         const isRevealDisabled = isRevealed || isManagerOrSupervisorRole;
 
         const isUnassigned = !lead.current_attendant_id || lead.status === 'new';
@@ -541,11 +541,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                   title={
                     isManagerOrSupervisorRole
                       ? 'Ação restrita a atendentes'
-                      : !isRevealed
-                        ? 'Abra os dados do lead antes de tabular'
-                        : isTerminal
-                          ? 'Lead finalizado (Venda/Perda)'
-                          : 'Tabular Lead'
+                      : isAdminRole
+                        ? 'Tabular / Corrigir tabulação do lead'
+                        : !isRevealed
+                          ? 'Abra os dados do lead antes de tabular'
+                          : isTerminal
+                            ? 'Lead finalizado (Venda/Perda)'
+                            : 'Tabular Lead'
                   }
                 >
                   <Tag className="w-3.5 h-3.5" />
