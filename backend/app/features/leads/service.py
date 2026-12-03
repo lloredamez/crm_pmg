@@ -1606,6 +1606,13 @@ class LeadService:
 
         if channel and channel != "all":
             agg_query = agg_query.where(func.lower(Lead.channel_code) == func.lower(channel))
+        if allowed_units is not None:
+            if unit_id and unit_id in allowed_units:
+                agg_query = agg_query.where(Lead.unit_id == unit_id)
+            else:
+                agg_query = agg_query.where(Lead.unit_id.in_(allowed_units))
+        elif unit_id:
+            agg_query = agg_query.where(Lead.unit_id == unit_id)
 
         agg_query = agg_query.group_by(Lead.current_attendant_id)
         agg_res = await self.db.execute(agg_query)
@@ -1643,6 +1650,22 @@ class LeadService:
             breach_query = breach_query.where(SlaBreach.breached_at >= start_dt)
         if end_dt is not None:
             breach_query = breach_query.where(SlaBreach.breached_at <= end_dt)
+        if start_dt is None and end_dt is None:
+            if year is not None:
+                breach_query = breach_query.where(extract("year", SlaBreach.breached_at) == year)
+            if month is not None:
+                breach_query = breach_query.where(extract("month", SlaBreach.breached_at) == month)
+        if channel and channel != "all":
+            breach_query = breach_query.join(Lead, SlaBreach.lead_id == Lead.id).where(
+                func.lower(Lead.channel_code) == func.lower(channel)
+            )
+        if allowed_units is not None:
+            if unit_id and unit_id in allowed_units:
+                breach_query = breach_query.where(SlaBreach.unit_id == unit_id)
+            else:
+                breach_query = breach_query.where(SlaBreach.unit_id.in_(allowed_units))
+        elif unit_id:
+            breach_query = breach_query.where(SlaBreach.unit_id == unit_id)
         breach_query = breach_query.group_by(SlaBreach.attendant_id)
         breach_res = await self.db.execute(breach_query)
         breach_map = {row.attendant_id: int(row.breaches or 0) for row in breach_res.all()}
@@ -1659,6 +1682,9 @@ class LeadService:
                 "avg_ticket": 0.0,
                 "avg_first_contact_minutes": None,
             })
+            breaches = breach_map.get(u.id, 0)
+            if st["total_leads"] == 0 and breaches == 0 and (not current_user or current_user.role != "attendant"):
+                continue
             result_items.append({
                 "id": u.id,
                 "name": u.name,
@@ -1673,7 +1699,7 @@ class LeadService:
                 "conversion_rate": st["conversion_rate"],
                 "avg_ticket": st["avg_ticket"],
                 "avg_first_contact_minutes": st["avg_first_contact_minutes"],
-                "sla_breaches": breach_map.get(u.id, 0),
+                "sla_breaches": breaches,
             })
 
         result_items.sort(key=lambda x: (x["vendas"], x["valor_total_liberado"]), reverse=True)
@@ -1713,6 +1739,28 @@ class LeadService:
                 q = q.where(Lead.created_at >= s_dt)
             if e_dt is not None:
                 q = q.where(Lead.created_at <= e_dt)
+            return q
+
+        def apply_breach_scope(q):
+            if current_user and current_user.role == "attendant":
+                q = q.where(SlaBreach.attendant_id == current_user.id)
+            elif allowed_units is not None:
+                if unit_id and unit_id in allowed_units:
+                    q = q.where(SlaBreach.unit_id == unit_id)
+                else:
+                    q = q.where(SlaBreach.unit_id.in_(allowed_units))
+            elif unit_id:
+                q = q.where(SlaBreach.unit_id == unit_id)
+
+            if channel and channel != "all":
+                q = q.join(Lead, SlaBreach.lead_id == Lead.id).where(
+                    func.lower(Lead.channel_code) == func.lower(channel)
+                )
+
+            if start_dt is not None:
+                q = q.where(SlaBreach.breached_at >= start_dt)
+            if end_dt is not None:
+                q = q.where(SlaBreach.breached_at <= end_dt)
             return q
 
         is_active_sla_cond = func.lower(Lead.status).in_(["assigned", "in_progress"])
@@ -1794,27 +1842,15 @@ class LeadService:
             prev_lost = int(p_row.lost or 0)
 
         # 2. SLA Breaches Breakdown
-        breach_q = select(
-            func.count(SlaBreach.id).label("total"),
-            func.sum(case((SlaBreach.breach_type == "first_contact_timeout", 1), else_=0)).label("fc_timeout"),
-            func.sum(case((SlaBreach.breach_type == "disposition_timeout", 1), else_=0)).label("disp_timeout"),
-            func.sum(case((SlaBreach.action_taken == "reallocated", 1), else_=0)).label("reallocated"),
-            func.sum(case((SlaBreach.action_taken == "marked_expired", 1), else_=0)).label("marked_expired"),
+        breach_q = apply_breach_scope(
+            select(
+                func.count(SlaBreach.id).label("total"),
+                func.sum(case((SlaBreach.breach_type == "first_contact_timeout", 1), else_=0)).label("fc_timeout"),
+                func.sum(case((SlaBreach.breach_type == "disposition_timeout", 1), else_=0)).label("disp_timeout"),
+                func.sum(case((SlaBreach.action_taken.in_(["reallocated", "sent_to_balde"]), 1), else_=0)).label("reallocated"),
+                func.sum(case((SlaBreach.action_taken.in_(["marked_expired", "expired"]), 1), else_=0)).label("marked_expired"),
+            )
         )
-        if current_user and current_user.role == "attendant":
-            breach_q = breach_q.where(SlaBreach.attendant_id == current_user.id)
-        elif allowed_units is not None:
-            if unit_id and unit_id in allowed_units:
-                breach_q = breach_q.where(SlaBreach.unit_id == unit_id)
-            else:
-                breach_q = breach_q.where(SlaBreach.unit_id.in_(allowed_units))
-        elif unit_id:
-            breach_q = breach_q.where(SlaBreach.unit_id == unit_id)
-
-        if start_dt is not None:
-            breach_q = breach_q.where(SlaBreach.breached_at >= start_dt)
-        if end_dt is not None:
-            breach_q = breach_q.where(SlaBreach.breached_at <= end_dt)
 
         b_row = (await self.db.execute(breach_q)).one()
         total_breaches = int(b_row.total or 0)
@@ -1988,15 +2024,12 @@ class LeadService:
             )
         ).group_by(Unit.id, Unit.name).order_by(func.count(Lead.id).desc())
 
-        unit_breach_q = select(
-            SlaBreach.unit_id,
-            func.count(SlaBreach.id).label("cnt"),
-        )
-        if start_dt is not None:
-            unit_breach_q = unit_breach_q.where(SlaBreach.breached_at >= start_dt)
-        if end_dt is not None:
-            unit_breach_q = unit_breach_q.where(SlaBreach.breached_at <= end_dt)
-        unit_breach_q = unit_breach_q.group_by(SlaBreach.unit_id)
+        unit_breach_q = apply_breach_scope(
+            select(
+                SlaBreach.unit_id,
+                func.count(SlaBreach.id).label("cnt"),
+            )
+        ).group_by(SlaBreach.unit_id)
         unit_breach_map = {r.unit_id: int(r.cnt or 0) for r in (await self.db.execute(unit_breach_q)).all()}
 
         by_unit = []
