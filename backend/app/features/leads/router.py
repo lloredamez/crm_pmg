@@ -133,9 +133,16 @@ async def list_leads(
     tabela: Optional[str] = Query(None),
     disposition: Optional[str] = Query(None),
     channel: Optional[str] = Query(None),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="start_date não pode ser maior que end_date"
+        )
     service = LeadService(db)
     leads, total = await service.list_leads(
         page=page,
@@ -148,6 +155,8 @@ async def list_leads(
         tabela_filter=tabela,
         disposition_filter=disposition,
         channel_filter=channel,
+        start_date=start_date,
+        end_date=end_date,
         current_user=current_user
     )
     pages = math.ceil(total / limit) if total > 0 else 1

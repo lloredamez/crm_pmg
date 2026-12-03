@@ -434,10 +434,13 @@ class LeadService:
         tabela_filter: Optional[str] = None,
         disposition_filter: Optional[str] = None,
         channel_filter: Optional[str] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
         current_user: Optional[User] = None
     ) -> Tuple[List, int]:
         from app.features.dispositions.service import DispositionService
         unassigned_sla = await DispositionService(self.db).get_unassigned_sla_minutes()
+        start_dt, end_dt = self._resolve_date_bounds(start_date, end_date)
 
         is_balde_filter = status_filter and status_filter.lower() in ["new", "balde"]
 
@@ -497,6 +500,11 @@ class LeadService:
             if tabela_filter and tabela_filter.lower() != "all":
                 b_query = b_query.where(BucketLead.tabela.ilike(f"%{tabela_filter}%"))
 
+            if start_dt is not None:
+                b_query = b_query.where(BucketLead.created_at >= start_dt)
+            if end_dt is not None:
+                b_query = b_query.where(BucketLead.created_at <= end_dt)
+
             if search:
                 search_pattern = f"%{search}%"
                 b_query = b_query.where(
@@ -531,6 +539,11 @@ class LeadService:
             selectinload(Lead.disposition),
             selectinload(Lead.assignments)
         ).where(Lead.is_simulation.is_(False))
+
+        if start_dt is not None:
+            query = query.where(Lead.created_at >= start_dt)
+        if end_dt is not None:
+            query = query.where(Lead.created_at <= end_dt)
 
         is_user_joined = False
         # Role-based filtering
