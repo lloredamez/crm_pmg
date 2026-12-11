@@ -62,6 +62,16 @@ export async function fetchLeads(params: {
   return handleResponse<LeadPaginationResponse>(res);
 }
 
+export async function fetchLeadById(leadId: string): Promise<Lead> {
+  const API_URL = getApiUrl();
+  const res = await fetch(`${API_URL}/api/v1/leads/${encodeURIComponent(leadId)}`, {
+    headers: {
+      ...getAuthHeaders(),
+    },
+  });
+  return handleResponse<Lead>(res);
+}
+
 export async function fetchUsers(): Promise<User[]> {
   const API_URL = getApiUrl();
   const res = await fetch(`${API_URL}/api/v1/users`, {

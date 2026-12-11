@@ -16,8 +16,12 @@ import {
   ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
+  Loader2,
+  X,
 } from 'lucide-react';
-import { Channel, User } from '@/features/leads/types';
+import { Channel, Lead, User } from '@/features/leads/types';
+import { fetchLeadById } from '@/features/leads/api';
+import { LeadDetailsModal } from '@/components/leads/lead-details-modal';
 import {
   fetchActivityLogs,
   fetchTransferLogs,
@@ -209,6 +213,10 @@ export const LogsModule: React.FC<LogsModuleProps> = ({
   const [pageOffset, setPageOffset] = useState<number>(0);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [isLoadingLead, setIsLoadingLead] = useState<boolean>(false);
+  const [leadLoadError, setLeadLoadError] = useState<string | null>(null);
+  const [loadingLeadName, setLoadingLeadName] = useState<string | null>(null);
   const pageLimit = 50;
 
   const commonParams = {
@@ -251,6 +259,30 @@ export const LogsModule: React.FC<LogsModuleProps> = ({
     if (activeSection === 'activity') activityQuery.refetch();
     else if (activeSection === 'transfers') transfersQuery.refetch();
     else leadChangesQuery.refetch();
+  };
+
+  const handleOpenLeadModal = async (leadId: string, leadName?: string) => {
+    setSelectedLead(null);
+    setLeadLoadError(null);
+    setLoadingLeadName(leadName || null);
+    setIsLoadingLead(true);
+    try {
+      const lead = await fetchLeadById(leadId);
+      setSelectedLead(lead);
+    } catch (err) {
+      setLeadLoadError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a ficha do lead.'
+      );
+    } finally {
+      setIsLoadingLead(false);
+    }
+  };
+
+  const handleCloseLeadModal = () => {
+    setSelectedLead(null);
+    setLeadLoadError(null);
+    setLoadingLeadName(null);
+    setIsLoadingLead(false);
   };
 
   const isFetching =
@@ -923,7 +955,14 @@ export const LogsModule: React.FC<LogsModuleProps> = ({
                           {formatDateTime(item.created_at)}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{item.lead_name}</div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenLeadModal(item.lead_id, item.lead_name)}
+                            className="text-left font-semibold text-slate-900 hover:text-brand-600 hover:underline transition-colors cursor-pointer"
+                            title="Abrir ficha do lead"
+                          >
+                            {item.lead_name}
+                          </button>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             {item.channel_code && (
                               <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
@@ -1047,7 +1086,14 @@ export const LogsModule: React.FC<LogsModuleProps> = ({
                             {formatDateTime(item.created_at)}
                           </td>
                           <td className="px-4 py-3">
-                            <div className="font-semibold text-slate-900">{item.lead_name}</div>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenLeadModal(item.lead_id, item.lead_name)}
+                              className="text-left font-semibold text-slate-900 hover:text-brand-600 hover:underline transition-colors cursor-pointer"
+                              title="Abrir ficha do lead"
+                            >
+                              {item.lead_name}
+                            </button>
                             <div className="flex items-center gap-1.5 mt-0.5">
                               {item.channel_code && (
                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
@@ -1149,6 +1195,56 @@ export const LogsModule: React.FC<LogsModuleProps> = ({
           </div>
         </div>
       )}
+
+      {/* Loading / Error overlay while fetching lead profile */}
+      {(isLoadingLead || leadLoadError) && !selectedLead && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h3 className="text-sm font-bold text-slate-900 truncate">
+                {loadingLeadName ? `Ficha de ${loadingLeadName}` : 'Ficha do Lead'}
+              </h3>
+              <button
+                type="button"
+                onClick={handleCloseLeadModal}
+                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isLoadingLead ? (
+              <div className="py-6 flex flex-col items-center justify-center gap-2.5 text-slate-500">
+                <Loader2 className="w-6 h-6 animate-spin text-brand-600" />
+                <p className="text-xs font-medium">Carregando ficha do lead...</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl p-3">
+                  {leadLoadError}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleCloseLeadModal}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Lead Details Modal */}
+      <LeadDetailsModal
+        lead={selectedLead}
+        isOpen={!!selectedLead}
+        onClose={handleCloseLeadModal}
+        onRefresh={handleRefresh}
+      />
     </div>
   );
 };
